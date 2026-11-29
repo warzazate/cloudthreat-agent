@@ -1,0 +1,60 @@
+# --- Secrets and credentials: never commit ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+id_rsa*
+id_ed25519*
+*credentials*
+*.secret
+
+# --- Terraform state, variables and plans (may contain secrets) ---
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+plan.out
+plan.json
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# --- Outputs of live runs (may contain tenant / subscription IDs) ---
+outputs/
+reports/
+*.sarif
+live-runs/
+
+# --- Private benchmark scenarios (kept out of the public repo on purpose) ---
+benchmarks/scenarios_private/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
