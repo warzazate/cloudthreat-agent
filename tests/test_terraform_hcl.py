@@ -92,3 +92,51 @@ def test_xmgoat_scenario_1() -> None:
     blobs = rbac["azurerm_role_assignment.read-blobs"]
     assert blobs.principal == "azurerm_user_assigned_identity.uai"
     assert blobs.scope == "azurerm_storage_account.main"
+
+
+def test_local_modules_are_followed(tmp_path: Path) -> None:
+    mod = tmp_path / "modules" / "vault"
+    mod.mkdir(parents=True)
+    (tmp_path / "main.tf").write_text(
+        """
+resource "azuread_user" "alice" {
+  user_principal_name = "alice@example.onmicrosoft.com"
+}
+module "vault" {
+  source    = "./modules/vault"
+  reader_id = azuread_user.alice.object_id
+}
+module "remote" {
+  source = "Azure/naming/azurerm"
+}
+resource "azurerm_role_assignment" "kv_admin" {
+  principal_id         = azuread_user.alice.object_id
+  role_definition_name = "Key Vault Administrator"
+  scope                = module.vault.vault_id
+}
+"""
+    )
+    (mod / "main.tf").write_text(
+        """
+variable "reader_id" {}
+resource "azurerm_key_vault" "kv" {
+  name = "kv"
+}
+resource "azurerm_role_assignment" "reader" {
+  principal_id         = var.reader_id
+  role_definition_name = "Key Vault Secrets User"
+  scope                = azurerm_key_vault.kv.id
+}
+output "vault_id" {
+  value = azurerm_key_vault.kv.id
+}
+"""
+    )
+    inv = parse_dir(tmp_path)
+    kv = "module.vault.azurerm_key_vault.kv"
+    assert {r.address: r.file for r in inv.resources}[kv] == "modules/vault/main.tf"
+    by_addr = {a.address: a for a in inv.role_assignments}
+    reader = by_addr["module.vault.azurerm_role_assignment.reader"]
+    assert (reader.principal, reader.scope) == ("azuread_user.alice", kv)  # input var followed
+    assert by_addr["azurerm_role_assignment.kv_admin"].scope == kv  # module output followed
+    assert any(u.startswith("module.remote: remote module source") for u in inv.unresolved)

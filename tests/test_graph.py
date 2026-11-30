@@ -8,6 +8,7 @@ from cloudthreat.graph.build import (
     ENTRA,
     INTERNET,
     build_graph,
+    builtin_permissions,
     grants,
     role_warnings,
 )
@@ -40,15 +41,23 @@ def test_owns_and_application_runs_as_its_service_principal(g: nx.MultiDiGraph) 
 
 def test_has_role_keeps_readable_role_name(g: nx.MultiDiGraph) -> None:
     data = g.get_edge_data(
-        "azurerm_user_assigned_identity.uai", "azurerm_key_vault.kv", key="HAS_ROLE"
+        "azurerm_user_assigned_identity.uai",
+        "azurerm_key_vault.kv",
+        key="HAS_ROLE:azurerm_role_assignment.uai_kv",
     )
     assert data["role"] == "custom-reader"
-    entra = g.get_edge_data("azuread_service_principal.app", ENTRA, key="HAS_ROLE")
+    entra = g.get_edge_data(
+        "azuread_service_principal.app",
+        ENTRA,
+        key="HAS_ROLE:azuread_directory_role_member.app_admin",
+    )
     assert entra["role"] == "Application Administrator"
 
 
 def test_read_only_role_grants_no_capability(g: nx.MultiDiGraph) -> None:
-    assert edges(g, "azurerm_user_assigned_identity.uai", "azurerm_key_vault.kv") == {"HAS_ROLE"}
+    assert edges(g, "azurerm_user_assigned_identity.uai", "azurerm_key_vault.kv") == {
+        "HAS_ROLE:azurerm_role_assignment.uai_kv"
+    }
 
 
 def test_contributor_on_subscription_reaches_every_resource(g: nx.MultiDiGraph) -> None:
@@ -172,3 +181,51 @@ def test_builtin_role_catalogue_from_microsoft_docs() -> None:
         "Microsoft.KeyVault/vaults/secrets/getSecret/action",
         *BUILTIN_ROLES["key vault secrets user"],
     )
+
+
+def test_role_by_guid_or_role_definition_data_source(tmp_path: Path) -> None:
+    owner_guid = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+    assert builtin_permissions(owner_guid) == (["*"], [])
+    (tmp_path / "main.tf").write_text(
+        f"""
+resource "azuread_user" "u" {{
+  user_principal_name = "u@example.onmicrosoft.com"
+}}
+resource "azurerm_storage_account" "sa" {{
+  name = "sa"
+}}
+data "azurerm_role_definition" "reader" {{
+  name = "Storage Blob Data Reader"
+}}
+data "azurerm_role_definition" "custom" {{
+  name = "Not A Built-in Role"
+}}
+resource "azurerm_role_assignment" "by_guid" {{
+  principal_id       = azuread_user.u.object_id
+  role_definition_id = "/providers/Microsoft.Authorization/roleDefinitions/{owner_guid}"
+  scope              = azurerm_storage_account.sa.id
+}}
+resource "azurerm_role_assignment" "by_data" {{
+  principal_id       = azuread_user.u.object_id
+  role_definition_id = data.azurerm_role_definition.reader.id
+  scope              = azurerm_storage_account.sa.id
+}}
+resource "azurerm_role_assignment" "unknown" {{
+  principal_id       = azuread_user.u.object_id
+  role_definition_id = data.azurerm_role_definition.custom.id
+  scope              = azurerm_storage_account.sa.id
+}}
+"""
+    )
+    inv = parse_dir(tmp_path)
+    g = build_graph(inv)
+    actions = {
+        d["via"]: d["actions"]
+        for _, _, k, d in g.edges(keys=True, data=True)
+        if k.startswith("HAS_ROLE")
+    }
+    assert actions["azurerm_role_assignment.by_guid"] == ["*"]
+    assert actions["azurerm_role_assignment.by_data"]  # Storage Blob Data Reader permissions
+    (w,) = role_warnings(inv)  # the unknown role is reported, not silently ignored
+    assert "azurerm_role_assignment.unknown" in w
+    assert ("azuread_user.u", "azurerm_storage_account.sa", "CAN_READ_DATA") in g.edges(keys=True)

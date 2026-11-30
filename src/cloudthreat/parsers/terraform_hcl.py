@@ -1,6 +1,10 @@
-"""Read one Terraform directory into an Inventory. Static: no terraform binary, no cloud access."""
+"""Read one Terraform directory (and its local modules) into an Inventory. Static: no terraform
+binary, no cloud access."""
+
+from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +21,9 @@ from cloudthreat.models import (
 
 # type.name or data.type.name. Types contain "_" (provider prefix): excludes var./local./module.
 REF = re.compile(r"(?<![\w.-])(data\.)?([a-z][a-z0-9]*_[a-z0-9_]+)\.([A-Za-z_][\w-]*)")
+VAR = re.compile(r"(?<![\w.-])var\.([A-Za-z_][\w-]*)")
+MODULE_OUTPUT = re.compile(r"(?<![\w.-])module\.([A-Za-z_][\w-]*)\.([A-Za-z_][\w-]*)")
+MAX_MODULE_DEPTH = 10  # guards against module cycles
 # app_role_ids["RoleManagement.ReadWrite.Directory"]: the permission name is what matters
 APP_ROLE = re.compile(r'app_role_ids\["([^"]+)"\]')
 
@@ -80,30 +87,98 @@ def find_refs(value: Any) -> list[str]:
     return []
 
 
-def parse_dir(path: Path) -> Inventory:
-    """Parse every *.tf file of one directory (one Terraform module, not recursive)."""
-    raw: list[tuple[bool, str, str, str, dict[str, Any]]] = []
+@dataclass
+class _Scope:
+    """One Terraform module instance: the root directory or a local `module` block."""
+
+    prefix: str  # "" for the root, "module.a." inside module a (Terraform address syntax)
+    args: dict[str, Any]  # input values set by the parent's module block
+    parent: _Scope | None
+    outputs: dict[str, Any] = field(default_factory=dict)
+    children: dict[str, _Scope] = field(default_factory=dict)
+
+
+def _load(f: Path) -> dict[str, Any]:
+    try:
+        with f.open(encoding="utf-8") as fh:
+            return dict(hcl2.load(fh))
+    except Exception as e:
+        raise ValueError(f"{f}: cannot parse HCL: {e}") from e
+
+
+def _named(doc: dict[str, Any], kind: str) -> list[tuple[str, dict[str, Any]]]:
+    return [
+        (n.strip('"'), _clean(body)) for block in doc.get(kind, []) for n, body in block.items()
+    ]
+
+
+def _read(
+    path: Path,
+    root: Path,
+    scope: _Scope,
+    raw: list[tuple[_Scope, bool, str, str, str, dict[str, Any]]],
+    unresolved: list[str],
+    depth: int,
+) -> None:
     for f in sorted(path.glob("*.tf")):
-        try:
-            with f.open(encoding="utf-8") as fh:
-                doc = hcl2.load(fh)
-        except Exception as e:
-            raise ValueError(f"{f}: cannot parse HCL: {e}") from e
+        doc = _load(f)
+        fname = f.relative_to(root).as_posix() if f.is_relative_to(root) else str(f)
         for block_kind in ("resource", "data"):
             for block in doc.get(block_kind, []):
                 for rtype, named in block.items():
                     for name, body in named.items():
                         rtype, name = rtype.strip('"'), name.strip('"')
-                        raw.append((block_kind == "data", rtype, name, f.name, _clean(body)))
+                        raw.append((scope, block_kind == "data", rtype, name, fname, _clean(body)))
+        for name, body in _named(doc, "output"):
+            scope.outputs[name] = body.get("value")
+        for name, body in _named(doc, "module"):
+            address, source = f"{scope.prefix}module.{name}", str(body.get("source", ""))
+            child_dir = (path / source).resolve()
+            if not source.startswith(("./", "../")):
+                unresolved.append(f"{address}: remote module source {source!r} not followed")
+            elif depth >= MAX_MODULE_DEPTH or not child_dir.is_dir():
+                unresolved.append(f"{address}: module source {source!r} not readable")
+            else:
+                child = _Scope(prefix=f"{address}.", args=body, parent=scope)
+                scope.children[name] = child
+                _read(child_dir, root, child, raw, unresolved, depth + 1)
 
-    addresses = {("data." if d else "") + f"{t}.{n}" for d, t, n, _, _ in raw}
-    resources: list[Resource] = []
+
+def _scope_refs(value: Any, scope: _Scope, depth: int = 0) -> list[str]:
+    """Addresses referenced by value inside scope, following module inputs (var.x) and
+    outputs (module.m.x) when they are themselves references."""
+    found = [scope.prefix + a for a in find_refs(value)]
+    text = str(value)
+    if "${" in text and depth < MAX_MODULE_DEPTH:
+        if scope.parent is not None:
+            for var in VAR.findall(text):
+                if var in scope.args:
+                    found += _scope_refs(scope.args[var], scope.parent, depth + 1)
+        for mod, out in MODULE_OUTPUT.findall(text):
+            child = scope.children.get(mod)
+            if child is not None and out in child.outputs:
+                found += _scope_refs(child.outputs[out], child, depth + 1)
+    return list(dict.fromkeys(found))
+
+
+def parse_dir(path: Path) -> Inventory:
+    """Parse every *.tf file of one directory, and of the local modules it calls
+    (source = "./..."). Resources inside a module get Terraform addresses: module.a.type.name.
+    shortcut: count / for_each on modules are ignored (one instance); remote modules need --plan."""
+    raw: list[tuple[_Scope, bool, str, str, str, dict[str, Any]]] = []
     unresolved: list[str] = []
-    for is_data, rtype, name, fname, body in raw:
-        address = ("data." if is_data else "") + f"{rtype}.{name}"
+    _read(path, path.resolve(), _Scope(prefix="", args={}, parent=None), raw, unresolved, 0)
+
+    def addr(scope: _Scope, is_data: bool, rtype: str, name: str) -> str:
+        return scope.prefix + ("data." if is_data else "") + f"{rtype}.{name}"
+
+    addresses = {addr(sc, d, t, n) for sc, d, t, n, _, _ in raw}
+    resources: list[Resource] = []
+    for scope, is_data, rtype, name, fname, body in raw:
+        address = addr(scope, is_data, rtype, name)
         refs: dict[str, list[str]] = {}
         for attr, val in body.items():
-            found = find_refs(val)
+            found = _scope_refs(val, scope)
             unresolved += [f"{address}.{attr}: {a}" for a in found if a not in addresses]
             if known := [a for a in found if a in addresses]:
                 refs[attr] = known

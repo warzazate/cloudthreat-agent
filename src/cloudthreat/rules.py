@@ -39,7 +39,12 @@ class Rule:
 
 
 def _edges(g: Graph, key: str) -> Iterator[tuple[str, str, dict[str, object]]]:
-    return ((u, v, d) for u, v, k, d in g.edges(keys=True, data=True) if k == key)
+    # HAS_ROLE edges are keyed HAS_ROLE:<assignment address>, one per assignment
+    return (
+        (u, v, d)
+        for u, v, k, d in g.edges(keys=True, data=True)
+        if k == key or k.startswith(f"{key}:")
+    )
 
 
 def _step(u: str, v: str, edge: str, detail: object = None) -> PathStep:
