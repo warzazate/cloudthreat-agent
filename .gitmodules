@@ -10,3 +10,7 @@
 	path = labs/xmgoat
 	url = https://github.com/XMCyber/XMGoat.git
 	shallow = true
+[submodule "labs/physical-ai-toolchain"]
+	path = labs/physical-ai-toolchain
+	url = https://github.com/microsoft/physical-ai-toolchain
+	shallow = true
