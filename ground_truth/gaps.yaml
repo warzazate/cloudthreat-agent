@@ -44,6 +44,7 @@ cases:
   logic_app:
     why: no rule covers Logic Apps; a Logic App Contributor can make the workflow send a token
       of its managed identity
+    closed_by: rule R24 (Logic App workflow takeover)
     sources:
       - https://bloodhound.specterops.io/resources/edges/az-logic-app-contributor
       - https://learn.microsoft.com/azure/logic-apps/authenticate-with-managed-identity
@@ -69,3 +70,12 @@ cases:
     forbidden:
       - [azurerm_linux_virtual_machine.vm.identity, azurerm_user_assigned_identity.runbook]
       - [azurerm_linux_virtual_machine.vm.identity, data.azurerm_subscription.current]
+
+  trap_logic_operator:
+    why: Logic App Operator reads, enables and disables workflows but cannot write them
+    sources:
+      - https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/integration#logic-app-operator
+    expected: []
+    forbidden_sources: [azuread_user.ops]
+    forbidden:
+      - [azuread_user.ops, azurerm_user_assigned_identity.flow]

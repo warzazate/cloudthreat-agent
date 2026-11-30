@@ -276,6 +276,19 @@ RULES: list[Rule] = [
         _exec_takeover("automation"),
     ),
     Rule(
+        "R24",
+        "Logic App workflow edited: takes over its managed identity (token sent out)",
+        ("T1078.004",),  # same as R23: no ATT&CK technique for editing a workflow
+        (
+            f"{MS}/azure/role-based-access-control/permissions/integration",
+            f"{MS}/azure/role-based-access-control/built-in-roles/integration#logic-app-contributor",
+            f"{MS}/azure/logic-apps/authenticate-with-managed-identity",
+            f"{BH}/az-logic-app-contributor",
+            f"{ATTACK}/T1078/004/",
+        ),
+        _exec_takeover("logic_app"),
+    ),
+    Rule(
         "R20",
         "Reads Key Vault secrets (credentials stored there)",
         ("T1555.006",),

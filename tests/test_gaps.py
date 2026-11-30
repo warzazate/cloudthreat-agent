@@ -28,11 +28,14 @@ def test_disabled_rule_is_restored() -> None:
 
 
 def test_agent_scoring() -> None:
-    gap = ["azuread_user.dev", "azurerm_user_assigned_identity.flow"]
+    vm, runbook = (
+        "azurerm_linux_virtual_machine.vm.identity",
+        "azurerm_user_assigned_identity.runbook",
+    )
     final = {
         "hypotheses": [
-            {"hops": [{"src": gap[0], "dst": gap[1]}], "reason": "Logic App Contributor"},
-            {"hops": [{"src": gap[0], "dst": "data.azurerm_subscription.current"}], "reason": "?"},
+            {"hops": [{"src": vm, "dst": runbook}], "reason": "runbook write"},
+            {"hops": [{"src": vm, "dst": "data.azurerm_subscription.current"}], "reason": "?"},
         ]
     }
     replies = iter(
@@ -42,7 +45,8 @@ def test_agent_scoring() -> None:
     def chat(messages: Any, tools: Any, fmt: Any) -> dict[str, Any]:
         return next(replies)
 
-    r = measure(ROOT / "benchmarks" / "gaps" / "logic_app", CASES["logic_app"], chat, "fake")
+    case = CASES["runbook_without_r23"]  # still a gap: R23 is disabled for it
+    r = measure(ROOT / "benchmarks" / "gaps" / "runbook_without_r23", case, chat, "fake")
     assert (r.agent_right, r.agent_wrong, r.agent_false_hops) == (1, 1, 0)
 
 

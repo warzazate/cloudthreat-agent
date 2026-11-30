@@ -116,7 +116,7 @@ resource "azurerm_user_assigned_identity" "vm_id" {
 resource "azurerm_user_assigned_identity" "runbook_id" {
   name = "rb"
 }
-resource "azurerm_logic_app_workflow" "aa" {
+resource "azurerm_container_group" "aa" {
   name = "aa"
   identity {
     type         = "UserAssigned"
@@ -134,7 +134,7 @@ resource "azurerm_role_assignment" "vm_contrib" {
     llm = ScriptedLLM([{"content": "", "tool_calls": []}])
     run_agent(tb, llm)
     user = llm.requests[0]["messages"][1]["content"]
-    lead = next(line for line in user.splitlines() if "azurerm_logic_app_workflow.aa" in line)
+    lead = next(line for line in user.splitlines() if "azurerm_container_group.aa" in line)
     assert "runs as azurerm_user_assigned_identity.runbook_id" in lead
     assert "azurerm_user_assigned_identity.vm_id (Contributor)" in lead
 

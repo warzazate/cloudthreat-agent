@@ -139,3 +139,11 @@ def test_r23_automation_runbook_takeover() -> None:
     g.add_edge("vm_mi", "aa", key="CAN_EXECUTE_CODE")
     g.add_edge("aa", "uai", key="RUNS_AS")
     assert found(g, "R23") == {("vm_mi", "uai")}
+
+
+def test_r24_logic_app_workflow_takeover() -> None:
+    g = nx.MultiDiGraph()
+    g.add_node("la", type="azurerm_logic_app_workflow")
+    g.add_edge("dev", "la", key="CAN_EXECUTE_CODE")
+    g.add_edge("la", "uai", key="RUNS_AS")
+    assert found(g, "R24") == {("dev", "uai")}

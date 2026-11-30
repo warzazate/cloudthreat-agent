@@ -74,6 +74,12 @@ CAPABILITIES: list[tuple[str, str, list[str]]] = [
         ],
     ),
     (
+        "CAN_EXECUTE_CODE",
+        "logic_app",
+        # edit the workflow = make it send a token of its managed identity
+        ["Microsoft.Logic/workflows/write"],
+    ),
+    (
         "CAN_READ_SECRET",
         "key_vault",
         [
@@ -100,6 +106,10 @@ def resource_kind(rtype: str) -> str | None:
         return "app"
     if rtype == "azurerm_automation_account":
         return "automation"
+    # shortcut: Consumption workflows only; Standard (azurerm_logic_app_standard) runs on
+    # App Service (Microsoft.Web actions), add it when a project uses it
+    if rtype == "azurerm_logic_app_workflow":
+        return "logic_app"
     if rtype == "azurerm_key_vault":
         return "key_vault"
     if rtype == "azurerm_storage_account":
