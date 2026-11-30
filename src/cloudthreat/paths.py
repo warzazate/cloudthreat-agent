@@ -51,14 +51,19 @@ def _unique(items: list[str]) -> list[str]:
     return list(dict.fromkeys(items))
 
 
-def find_chains(g: Graph, links: list[AttackPath]) -> list[AttackChain]:
-    esc: nx.DiGraph[str] = nx.DiGraph()
+def with_implied(links: list[AttackPath]) -> list[AttackPath]:
+    """links plus the implied links (R14, R13) from capabilities some link reaches."""
     reached, implied = {link.target for link in links}, []
     for i in _implied_links():  # ordered so that R14 (reaches Global Admin) precedes R13
-        if i.entry in reached:  # only from a capability some link reaches
+        if i.entry in reached:
             implied.append(i)
             reached.add(i.target)
-    for link in links + implied:
+    return links + implied
+
+
+def find_chains(g: Graph, links: list[AttackPath]) -> list[AttackChain]:
+    esc: nx.DiGraph[str] = nx.DiGraph()
+    for link in with_implied(links):
         u, v = link.entry, link.target
         if u == v:
             continue
