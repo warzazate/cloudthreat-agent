@@ -11,9 +11,11 @@ CASES = load(ROOT / "ground_truth" / "gaps.yaml")
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_rules_alone_miss_every_gap_and_fall_in_no_trap(name: str) -> None:
+def test_rules_alone_miss_every_open_gap_and_fall_in_no_trap(name: str) -> None:
     r = measure(ROOT / "benchmarks" / "gaps" / name, CASES[name])
-    assert r.rules_found == 0  # a case the rules solve is no longer a gap: update the benchmark
+    # a case the rules solve is no longer a gap: mark it closed_by in gaps.yaml
+    closed = bool(CASES[name].get("closed_by"))
+    assert r.rules_found == (len(CASES[name]["expected"]) if closed else 0)
     assert r.rules_false_hops == 0
 
 

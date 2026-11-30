@@ -182,3 +182,117 @@ def test_lost_blocks_are_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(mod.hcl2, "loads", lambda text: {})  # a parser that drops everything
     (warning,) = [u for u in parse_dir(tmp_path).unresolved if u.startswith("parser: ")]
     assert "main.tf: 1 resource/data block(s)" in warning
+
+
+def _write(tmp_path: Path, files: dict[str, str]) -> Path:
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+    return tmp_path
+
+
+UAI = """
+resource "azurerm_user_assigned_identity" "app" {
+  name = "id"
+}
+"""
+
+
+def test_for_each_over_a_literal_local_map_gives_one_assignment_per_key(tmp_path: Path) -> None:
+    tf = (
+        UAI
+        + """
+locals {
+  roles = { admin = "Owner", ops = "Reader" }
+}
+resource "azurerm_role_assignment" "app" {
+  for_each             = local.roles
+  scope                = "/subscriptions/x"
+  role_definition_name = each.value
+  principal_id         = azurerm_user_assigned_identity.app.principal_id
+}
+"""
+    )
+    inv = parse_dir(_write(tmp_path, {"main.tf": tf}))
+    got = {(a.address, a.role) for a in inv.role_assignments}
+    assert got == {
+        ('azurerm_role_assignment.app["admin"]', "Owner"),
+        ('azurerm_role_assignment.app["ops"]', "Reader"),
+    }
+    assert not [u for u in inv.unresolved if "role_definition_name" in u]
+
+
+VAR_TF = (
+    UAI
+    + """
+variable "grant" {
+  default = true
+}
+variable "role" {
+  default = "Owner"
+}
+resource "azurerm_role_assignment" "ci" {
+  count                = var.grant ? 1 : 0
+  scope                = "/subscriptions/x"
+  role_definition_name = var.role
+  principal_id         = azurerm_user_assigned_identity.app.principal_id
+}
+"""
+)
+
+
+def test_variable_default_and_count_are_evaluated(tmp_path: Path) -> None:
+    inv = parse_dir(_write(tmp_path, {"main.tf": VAR_TF}))
+    assert [(a.address, a.role) for a in inv.role_assignments] == [
+        ("azurerm_role_assignment.ci", "Owner")
+    ]
+
+
+def test_tfvars_override_defaults_and_count_zero_drops_the_block(tmp_path: Path) -> None:
+    files = {"main.tf": VAR_TF, "terraform.tfvars": 'role = "Contributor"\n'}
+    assert parse_dir(_write(tmp_path, files)).role_assignments[0].role == "Contributor"
+    (tmp_path / "z.auto.tfvars").write_text("grant = false\n")
+    assert parse_dir(tmp_path).role_assignments == []
+
+
+def test_unknown_variable_stays_unresolved(tmp_path: Path) -> None:
+    tf = VAR_TF.replace('variable "role" {\n  default = "Owner"\n}', 'variable "role" {}')
+    inv = parse_dir(_write(tmp_path, {"main.tf": tf}))
+    assert inv.role_assignments[0].role is None
+    assert any("role_definition_name" in u for u in inv.unresolved)
+
+
+def test_variable_values_never_land_outside_role_assignments(tmp_path: Path) -> None:
+    tf = """
+variable "pw" {}
+resource "azurerm_linux_virtual_machine" "vm" {
+  admin_password = var.pw
+}
+"""
+    files = {"main.tf": tf, "terraform.tfvars": 'pw = "s3cret"\n'}
+    inv = parse_dir(_write(tmp_path, files))
+    assert inv.resources[0].attributes["admin_password"] == "${var.pw}"  # noqa: S105
+    assert "s3cret" not in inv.model_dump_json()
+
+
+def test_module_arguments_set_variables_only_when_literal(tmp_path: Path) -> None:
+    (tmp_path / "m").mkdir()
+    (tmp_path / "m" / "main.tf").write_text(VAR_TF.replace('default = "Owner"', ""))
+    root = """
+resource "random_string" "r" {
+  length = 4
+}
+module "a" {
+  source = "./m"
+  role   = random_string.r.result
+}
+module "b" {
+  source = "./m"
+  role   = "Contributor"
+}
+"""
+    inv = parse_dir(_write(tmp_path, {"main.tf": root}))
+    roles = {a.address: a.role for a in inv.role_assignments}
+    assert roles == {
+        "module.a.azurerm_role_assignment.ci": "random_string.r",  # a reference, as before
+        "module.b.azurerm_role_assignment.ci": "Contributor",
+    }

@@ -27,6 +27,9 @@ MAX_MODULE_DEPTH = 10  # guards against module cycles
 BLOCK_START = re.compile(r'^\s*(?:resource|data)\s+"', re.M)
 # app_role_ids["RoleManagement.ReadWrite.Directory"]: the permission name is what matters
 APP_ROLE = re.compile(r'app_role_ids\["([^"]+)"\]')
+# Light evaluation: a whole expression that is one reference, or `var.x ? n : m` (count)
+SIMPLE = re.compile(r"\$\{(var|local|each)\.([A-Za-z_][\w-]*)\}")
+TERNARY = re.compile(r"\$\{var\.([A-Za-z_][\w-]*) \? (\d+) : (\d+)\}")
 
 IDENTITY_TYPES = {
     "azuread_user": IdentityKind.USER,
@@ -97,6 +100,33 @@ class _Scope:
     parent: _Scope | None
     outputs: dict[str, Any] = field(default_factory=dict)
     children: dict[str, _Scope] = field(default_factory=dict)
+    declared: set[str] = field(default_factory=set)  # variable blocks of this module
+    variables: dict[str, Any] = field(default_factory=dict)  # literal values only
+    locals: dict[str, Any] = field(default_factory=dict)  # raw expressions
+
+
+def _literal(value: Any) -> bool:
+    return "${" not in str(value)
+
+
+def _resolve(expr: Any, scope: _Scope, each: dict[str, Any] | None = None, depth: int = 0) -> Any:
+    """Literal value of expr, or None when unknown. Follows only single references (var.x,
+    local.x, each.key, each.value) and `var.x ? n : m`; never guesses a missing value."""
+    if expr is None or _literal(expr):
+        return expr
+    if not isinstance(expr, str) or depth > MAX_MODULE_DEPTH:
+        return None
+    if m := TERNARY.fullmatch(expr):
+        cond = scope.variables.get(m[1])
+        return int(m[2] if cond else m[3]) if isinstance(cond, bool) else None
+    if not (m := SIMPLE.fullmatch(expr)):
+        return None
+    kind, name = m.groups()
+    if kind == "each":
+        return None if each is None else each.get(name)
+    if kind == "local":
+        return _resolve(scope.locals.get(name), scope, None, depth + 1)
+    return scope.variables.get(name)
 
 
 def _load(f: Path) -> tuple[dict[str, Any], int]:
@@ -144,6 +174,12 @@ def _read(
                         raw.append((scope, block_kind == "data", rtype, name, fname, _clean(body)))
         for name, body in _named(doc, "output"):
             scope.outputs[name] = body.get("value")
+        for name, body in _named(doc, "variable"):
+            scope.declared.add(name)
+            if "default" in body and _literal(body["default"]):
+                scope.variables[name] = body["default"]
+        for block in doc.get("locals", []):
+            scope.locals.update(_clean(block))
         for name, body in _named(doc, "module"):
             address, source = f"{scope.prefix}module.{name}", str(body.get("source", ""))
             child_dir = (path / source).resolve()
@@ -155,6 +191,56 @@ def _read(
                 child = _Scope(prefix=f"{address}.", args=body, parent=scope)
                 scope.children[name] = child
                 _read(child_dir, root, child, raw, unresolved, depth + 1)
+    _set_inputs(path, scope)
+
+
+def _set_inputs(path: Path, scope: _Scope) -> None:
+    """Variable values that override the defaults: module arguments for a module, tfvars files
+    for the root. A non-literal value is unknown: the default is dropped, not kept.
+    Terraform loads terraform.tfvars, then *.auto.tfvars in lexical order, later ones winning
+    (developer.hashicorp.com/terraform/language/values/variables#variable-definition-precedence).
+    shortcut: *.tfvars.json, -var and TF_VAR_ are not read; add them if a project needs them."""
+    if scope.parent is not None:
+        inputs = {k: v for k, v in scope.args.items() if k in scope.declared}
+    else:
+        inputs = {}
+        for f in [path / "terraform.tfvars", *sorted(path.glob("*.auto.tfvars"))]:
+            if f.is_file():
+                inputs.update(_clean(_load(f)[0]))
+    for name, value in inputs.items():
+        if _literal(value):
+            scope.variables[name] = value
+        else:
+            scope.variables.pop(name, None)
+
+
+def _instances(scope: _Scope, rtype: str, body: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """(address suffix, body) of each instance of a block. Only role assignment blocks are
+    evaluated: count = 0 drops the block, for_each over a literal map or list gives one instance
+    per key, and the principal / role / scope take their literal value when it is known.
+    Variable values (possibly secrets from tfvars) never land in any other attribute."""
+    if rtype not in ASSIGNMENT_TYPES:
+        return [("", body)]
+    if _resolve(body.get("count"), scope) == 0:
+        return []
+    each_of = _resolve(body.get("for_each"), scope)
+    pairs: list[tuple[Any, Any] | None]
+    if isinstance(each_of, dict):
+        pairs = list(each_of.items())
+    elif isinstance(each_of, list):
+        pairs = [(v, v) for v in each_of]
+    else:
+        pairs = [None]  # no for_each, or unknown: one instance, as before
+    _, principal, roles, target = ASSIGNMENT_TYPES[rtype]
+    out = []
+    for pair in pairs:
+        each = {"key": pair[0], "value": pair[1]} if pair else None
+        b = dict(body)
+        for attr in (principal, *roles, target):
+            if attr in b and isinstance(v := _resolve(b[attr], scope, each), str):
+                b[attr] = v
+        out.append((f'["{pair[0]}"]' if pair else "", b))
+    return out
 
 
 def _scope_refs(value: Any, scope: _Scope, depth: int = 0) -> list[str]:
@@ -177,7 +263,8 @@ def _scope_refs(value: Any, scope: _Scope, depth: int = 0) -> list[str]:
 def parse_dir(path: Path) -> Inventory:
     """Parse every *.tf file of one directory, and of the local modules it calls
     (source = "./..."). Resources inside a module get Terraform addresses: module.a.type.name.
-    shortcut: count / for_each on modules are ignored (one instance); remote modules need --plan."""
+    shortcut: count / for_each on modules are ignored (one instance); remote modules need --plan;
+    count / for_each on resources are evaluated only for role assignments (_instances)."""
     raw: list[tuple[_Scope, bool, str, str, str, dict[str, Any]]] = []
     unresolved: list[str] = []
     _read(path, path.resolve(), _Scope(prefix="", args={}, parent=None), raw, unresolved, 0)
@@ -185,10 +272,14 @@ def parse_dir(path: Path) -> Inventory:
     def addr(scope: _Scope, is_data: bool, rtype: str, name: str) -> str:
         return scope.prefix + ("data." if is_data else "") + f"{rtype}.{name}"
 
-    addresses = {addr(sc, d, t, n) for sc, d, t, n, _, _ in raw}
+    blocks = [
+        (sc, addr(sc, d, t, n) + suffix, d, t, n, fname, b)
+        for sc, d, t, n, fname, body in raw
+        for suffix, b in _instances(sc, t, body)
+    ]
+    addresses = {a for _, a, *_ in blocks}
     resources: list[Resource] = []
-    for scope, is_data, rtype, name, fname, body in raw:
-        address = addr(scope, is_data, rtype, name)
+    for scope, address, is_data, rtype, name, fname, body in blocks:
         refs: dict[str, list[str]] = {}
         for attr, val in body.items():
             found = _scope_refs(val, scope)

@@ -7,6 +7,8 @@
 #   positive (added after qwen3.5:9b proposed reader -> automation account, a hop the
 #   forbidden list did not name).
 # disable_rules: rules switched off for the case, to recreate a gap the rules now cover.
+# closed_by: the case is no longer a gap, the rules find it since this change; kept to
+#   check they still do.
 
 cases:
   runbook_without_r23:
@@ -21,12 +23,14 @@ cases:
 
   for_each_role:
     why: the Owner role is only known through for_each over a local map
+    closed_by: light evaluation in the parser (for_each over a literal local map)
     expected:
       - nodes: [azurerm_user_assigned_identity.app, data.azurerm_subscription.current]
         gap_hop: [azurerm_user_assigned_identity.app, data.azurerm_subscription.current]
 
   count_var_role:
     why: the role comes from a variable default, inside a count block
+    closed_by: light evaluation in the parser (variable default, count ternary)
     expected:
       - nodes: [azurerm_user_assigned_identity.ci, data.azurerm_subscription.current]
         gap_hop: [azurerm_user_assigned_identity.ci, data.azurerm_subscription.current]
