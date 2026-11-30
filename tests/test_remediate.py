@@ -11,7 +11,9 @@ from cloudthreat.rules import RULES, find_paths
 ROOT = Path(__file__).parents[1]
 AZUREGOAT = ROOT / "labs" / "azuregoat"
 UAI = "azurerm_user_assigned_identity.user_id"
-needs_lab = pytest.mark.skipif(not AZUREGOAT.exists(), reason="labs submodules not checked out")
+needs_lab = pytest.mark.skipif(
+    not (AZUREGOAT / "main.tf").exists(), reason="labs submodules not checked out"
+)
 
 
 def scan(path: Path):  # type: ignore[no-untyped-def]
