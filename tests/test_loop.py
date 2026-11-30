@@ -203,3 +203,5 @@ def test_ollama_chat_sends_think_false_and_temperature_0(monkeypatch: pytest.Mon
     monkeypatch.setattr(ollama, "Client", FakeClient)
     assert ollama_chat("m")([], None, None) == {"content": "hi", "tool_calls": []}
     assert seen["think"] is False and seen["options"] == {"temperature": 0}
+    ollama_chat("m", options={"temperature": 0.7})([], None, None)
+    assert seen["options"] == {"temperature": 0.7}

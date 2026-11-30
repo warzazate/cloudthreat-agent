@@ -98,10 +98,12 @@ class AgentReport(BaseModel):
     error: str | None = None
 
 
-def ollama_chat(model: str, timeout: float = 600.0, think: bool = False) -> ChatFn:
+def ollama_chat(
+    model: str, timeout: float = 600.0, think: bool = False, options: dict[str, Any] | None = None
+) -> ChatFn:
     """think=False: direct answers (thinking models such as qwen3.5 otherwise reason first,
     slower and noisier JSON); accepted by non-thinking models too. The server comes from
-    OLLAMA_HOST (default localhost)."""
+    OLLAMA_HOST (default localhost). options override temperature 0 (sampling experiments)."""
     import ollama
 
     client = ollama.Client(timeout=timeout)
@@ -117,7 +119,7 @@ def ollama_chat(model: str, timeout: float = 600.0, think: bool = False) -> Chat
             tools=tools,
             format=fmt,
             think=think,
-            options={"temperature": 0},
+            options={"temperature": 0, **(options or {})},
         )
         calls = [
             {"name": c.function.name, "arguments": dict(c.function.arguments)}
