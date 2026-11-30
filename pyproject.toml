@@ -24,6 +24,8 @@ dependencies = [
     # pysigma-backend-kusto 0.4.x breaks with pysigma 1.x and 2.x (tested 2026-11-29)
     "pysigma>=0.11,<0.12",
     "pysigma-backend-kusto>=0.4,<0.5",
+    # pyparsing 3.3.3 breaks pysigma 0.11 on `not` conditions (TypeError, tested 2026-11-30)
+    "pyparsing<3.3.3",
     "pyyaml>=6",
 ]
 

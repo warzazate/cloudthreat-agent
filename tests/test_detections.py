@@ -72,3 +72,12 @@ def test_sigma_cli(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["sigma", "--rule", "R24", "--kql"]) == 0
     out = capsys.readouterr().out
     assert "Microsoft.Logic/workflows/write" in out and "AzureActivity" in out
+
+
+def test_not_condition_converts() -> None:
+    doc = yaml.safe_load(template("R24"))
+    doc["detection"]["filter"] = {"Caller|endswith": "@ops.example"}
+    doc["detection"]["condition"] = "selection and not filter"
+    v = verify(yaml.safe_dump(doc), "R24")
+    assert v.ok, v.errors
+    assert v.kql and 'not(Caller endswith "@ops.example")' in v.kql

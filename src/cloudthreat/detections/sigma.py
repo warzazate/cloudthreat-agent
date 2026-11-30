@@ -132,7 +132,7 @@ def verify(text: str, rule_id: str) -> Verdict:
         pipeline = azure_monitor_pipeline(query_table=out.table)
         backend = KustoBackend(pipeline)  # type: ignore[no-untyped-call]  # untyped upstream
         out.kql = "\n".join(backend.convert(SigmaCollection([rule])))
-    except SigmaError as e:
-        out.errors.append(f"pySigma conversion failed: {e}")
+    except Exception as e:  # untrusted draft: any converter failure is a rejection, not a crash
+        out.errors.append(f"pySigma conversion failed: {type(e).__name__}: {e}")
     out.ok = not out.errors
     return out
