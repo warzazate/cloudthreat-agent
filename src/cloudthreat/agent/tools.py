@@ -18,7 +18,7 @@ import networkx as nx
 from pydantic import BaseModel, Field, ValidationError
 
 from cloudthreat.graph.build import attach_findings, build_graph
-from cloudthreat.models import AttackPath, Finding, Inventory
+from cloudthreat.models import AttackPath, Finding, Inventory, Resource
 from cloudthreat.parsers.terraform_hcl import parse_dir
 from cloudthreat.paths import with_implied
 from cloudthreat.rules import Graph, find_paths
@@ -70,6 +70,11 @@ def _cut(items: list[Any]) -> dict[str, Any]:
 
 def _edge_type(key: str) -> str:
     return key.split(":", 1)[0]  # HAS_ROLE:<assignment> -> HAS_ROLE
+
+
+def block_header(r: Resource) -> re.Pattern[str]:
+    kind = "data" if r.data else "resource"
+    return re.compile(rf'{kind}\s+"{re.escape(r.type)}"\s+"{re.escape(r.name)}"\s*\{{')
 
 
 def _block_text(text: str, header: re.Pattern[str]) -> str | None:
@@ -246,9 +251,7 @@ class Toolbox:
         path = Path(r.file) if Path(r.file).is_absolute() else self.root / r.file
         if path.suffix != ".tf" or not path.is_file():  # only files the parser itself read
             return {"error": f"source file not readable: {r.file}"}
-        kind = "data" if r.data else "resource"
-        header = re.compile(rf'{kind}\s+"{re.escape(r.type)}"\s+"{re.escape(r.name)}"\s*\{{')
-        text = _block_text(path.read_text(encoding="utf-8"), header)
+        text = _block_text(path.read_text(encoding="utf-8"), block_header(r))
         if text is None:
             return {"error": f"block not found in {r.file}"}
         return {

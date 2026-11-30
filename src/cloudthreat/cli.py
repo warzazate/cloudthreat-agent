@@ -13,6 +13,7 @@ from cloudthreat.agent.tools import Toolbox
 from cloudthreat.graph.build import attach_findings, build_graph, role_warnings
 from cloudthreat.parsers.terraform_hcl import parse_dir
 from cloudthreat.paths import find_chains, prioritize
+from cloudthreat.remediate import remediate, stride
 from cloudthreat.rules import find_paths
 from cloudthreat.scanners import run_scanners
 
@@ -68,6 +69,10 @@ def main(argv: list[str] | None = None) -> int:
             "findings": [f.model_dump(mode="json") for f in prioritize(findings, chains)],
             "unattached_findings": len(unattached),
             "warnings": warnings,
+            "stride": [t.model_dump(mode="json") for t in stride(chains)],
+            "remediations": [
+                f.model_dump(mode="json") for f in remediate(args.path, inv, graph, chains)
+            ],
         }
         if args.agent:  # off by default: minutes on CPU, needs a local Ollama
             tb = Toolbox(args.path, inv, graph, findings)

@@ -126,7 +126,8 @@ def _read(
 ) -> None:
     for f in sorted(path.glob("*.tf")):
         doc, declared = _load(f)
-        fname = f.relative_to(root).as_posix() if f.is_relative_to(root) else str(f)
+        real = f.resolve()  # root is resolved: compare resolved paths, whatever the cwd
+        fname = real.relative_to(root).as_posix() if real.is_relative_to(root) else str(f)
         parsed = sum(
             len(named) for k in ("resource", "data") for b in doc.get(k, []) for named in b.values()
         )
