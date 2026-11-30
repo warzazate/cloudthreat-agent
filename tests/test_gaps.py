@@ -1,0 +1,44 @@
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from cloudthreat.gaps import load, measure
+
+ROOT = Path(__file__).parents[1]
+CASES = load(ROOT / "ground_truth" / "gaps.yaml")
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_rules_alone_miss_every_gap_and_fall_in_no_trap(name: str) -> None:
+    r = measure(ROOT / "benchmarks" / "gaps" / name, CASES[name])
+    assert r.rules_found == 0  # a case the rules solve is no longer a gap: update the benchmark
+    assert r.rules_false_hops == 0
+
+
+def test_disabled_rule_is_restored() -> None:
+    from cloudthreat import rules
+
+    before = len(rules.RULES)
+    measure(ROOT / "benchmarks" / "gaps" / "runbook_without_r23", CASES["runbook_without_r23"])
+    assert len(rules.RULES) == before
+
+
+def test_agent_scoring() -> None:
+    gap = ["azuread_user.dev", "azurerm_user_assigned_identity.flow"]
+    final = {
+        "hypotheses": [
+            {"hops": [{"src": gap[0], "dst": gap[1]}], "reason": "Logic App Contributor"},
+            {"hops": [{"src": gap[0], "dst": "data.azurerm_subscription.current"}], "reason": "?"},
+        ]
+    }
+    replies = iter(
+        [{"content": "", "tool_calls": []}, {"content": json.dumps(final), "tool_calls": []}]
+    )
+
+    def chat(messages: Any, tools: Any, fmt: Any) -> dict[str, Any]:
+        return next(replies)
+
+    r = measure(ROOT / "benchmarks" / "gaps" / "logic_app", CASES["logic_app"], chat, "fake")
+    assert (r.agent_right, r.agent_wrong, r.agent_false_hops) == (1, 1, 0)

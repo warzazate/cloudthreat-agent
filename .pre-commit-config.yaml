@@ -27,5 +27,5 @@ repos:
     hooks:
       - id: mypy
         args: [--strict]
-        additional_dependencies: ["pydantic>=2.7", "python-hcl2>=8", "networkx>=3.3", "types-networkx", "ollama>=0.4"]
+        additional_dependencies: ["pydantic>=2.7", "python-hcl2>=8", "networkx>=3.3", "types-networkx", "ollama>=0.4", "types-PyYAML"]
         files: ^src/

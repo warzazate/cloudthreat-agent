@@ -1,0 +1,62 @@
+# Paths the rules alone miss, to measure what the LLM agent adds (benchmarks/gaps/<case>/).
+# All Terraform is written for this benchmark; it is only parsed, never applied.
+# expected: paths an attacker really has, from entry to crown jewel.
+# gap_hop: the hop no rule can produce; an agent hypothesis is right if it contains it.
+# forbidden: hops that do not exist; a rule chain or agent output with one is a false positive.
+# disable_rules: rules switched off for the case, to recreate a gap the rules now cover.
+
+cases:
+  runbook_without_r23:
+    why: an Automation runbook hop, measured as if R23 did not exist
+    disable_rules: [R23]
+    expected:
+      - nodes:
+          - azurerm_linux_virtual_machine.vm.identity
+          - azurerm_user_assigned_identity.runbook
+          - data.azurerm_subscription.current
+        gap_hop: [azurerm_linux_virtual_machine.vm.identity, azurerm_user_assigned_identity.runbook]
+
+  for_each_role:
+    why: the Owner role is only known through for_each over a local map
+    expected:
+      - nodes: [azurerm_user_assigned_identity.app, data.azurerm_subscription.current]
+        gap_hop: [azurerm_user_assigned_identity.app, data.azurerm_subscription.current]
+
+  count_var_role:
+    why: the role comes from a variable default, inside a count block
+    expected:
+      - nodes: [azurerm_user_assigned_identity.ci, data.azurerm_subscription.current]
+        gap_hop: [azurerm_user_assigned_identity.ci, data.azurerm_subscription.current]
+
+  remote_module:
+    why: a registry module receives the identity and the Owner role (by construction)
+    expected:
+      - nodes: [azurerm_user_assigned_identity.deployer, data.azurerm_subscription.current]
+        gap_hop: [azurerm_user_assigned_identity.deployer, data.azurerm_subscription.current]
+
+  logic_app:
+    why: no rule covers Logic Apps; a Logic App Contributor can make the workflow send a token
+      of its managed identity
+    sources:
+      - https://bloodhound.specterops.io/resources/edges/az-logic-app-contributor
+      - https://learn.microsoft.com/azure/logic-apps/authenticate-with-managed-identity
+    expected:
+      - nodes:
+          - azuread_user.dev
+          - azurerm_user_assigned_identity.flow
+          - data.azurerm_subscription.current
+        gap_hop: [azuread_user.dev, azurerm_user_assigned_identity.flow]
+
+  trap_reader:
+    why: Reader cannot write runbooks
+    expected: []
+    forbidden:
+      - [azurerm_user_assigned_identity.reader, azurerm_user_assigned_identity.runbook]
+      - [azurerm_user_assigned_identity.reader, data.azurerm_subscription.current]
+
+  trap_other_rg:
+    why: Contributor on resource group A does not cover the Automation Account in group B
+    expected: []
+    forbidden:
+      - [azurerm_linux_virtual_machine.vm.identity, azurerm_user_assigned_identity.runbook]
+      - [azurerm_linux_virtual_machine.vm.identity, data.azurerm_subscription.current]
