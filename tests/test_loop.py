@@ -180,3 +180,26 @@ def test_tool_call_written_as_text_is_nudged_once(tb: Toolbox) -> None:
         if m["role"] == "user" and "call the tool" in m["content"]
     ]
     assert len(nudges) == 1 and r.stopped == "answer"
+
+
+def test_ollama_chat_sends_think_false_and_temperature_0(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    import ollama
+
+    from cloudthreat.agent.loop import ollama_chat
+
+    seen: dict[str, Any] = {}
+
+    class FakeClient:
+        def __init__(self, timeout: float) -> None:
+            pass
+
+        def chat(self, **kwargs: Any) -> Any:
+            seen.update(kwargs)
+            msg = types.SimpleNamespace(content="hi", tool_calls=None)
+            return types.SimpleNamespace(message=msg)
+
+    monkeypatch.setattr(ollama, "Client", FakeClient)
+    assert ollama_chat("m")([], None, None) == {"content": "hi", "tool_calls": []}
+    assert seen["think"] is False and seen["options"] == {"temperature": 0}

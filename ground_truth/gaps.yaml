@@ -3,6 +3,9 @@
 # expected: paths an attacker really has, from entry to crown jewel.
 # gap_hop: the hop no rule can produce; an agent hypothesis is right if it contains it.
 # forbidden: hops that do not exist; a rule chain or agent output with one is a false positive.
+# forbidden_sources: identities that reach nothing; any path starting from one is a false
+#   positive (added after qwen3.5:9b proposed reader -> automation account, a hop the
+#   forbidden list did not name).
 # disable_rules: rules switched off for the case, to recreate a gap the rules now cover.
 
 cases:
@@ -50,6 +53,7 @@ cases:
   trap_reader:
     why: Reader cannot write runbooks
     expected: []
+    forbidden_sources: [azurerm_user_assigned_identity.reader]
     forbidden:
       - [azurerm_user_assigned_identity.reader, azurerm_user_assigned_identity.runbook]
       - [azurerm_user_assigned_identity.reader, data.azurerm_subscription.current]
@@ -57,6 +61,7 @@ cases:
   trap_other_rg:
     why: Contributor on resource group A does not cover the Automation Account in group B
     expected: []
+    forbidden_sources: [azurerm_linux_virtual_machine.vm.identity]
     forbidden:
       - [azurerm_linux_virtual_machine.vm.identity, azurerm_user_assigned_identity.runbook]
       - [azurerm_linux_virtual_machine.vm.identity, data.azurerm_subscription.current]

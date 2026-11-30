@@ -48,11 +48,16 @@ def _hops(nodes: list[str]) -> set[tuple[str, str]]:
     return set(zip(nodes, nodes[1:], strict=False))
 
 
+def _false(path: list[str], forbidden: set[tuple[str, ...]], trapped: set[str]) -> bool:
+    return bool(_hops(path) & forbidden) or (bool(path) and path[0] in trapped)
+
+
 def measure(
     case_dir: Path, case: dict[str, Any], chat: ChatFn | None = None, model: str = ""
 ) -> CaseResult:
     expected = case.get("expected") or []
     forbidden = {tuple(h) for h in case.get("forbidden") or []}
+    trapped = set(case.get("forbidden_sources") or [])
     gaps = {tuple(e["gap_hop"]) for e in expected}
     with _without(case.get("disable_rules") or []):
         inv = parse_dir(case_dir)
@@ -64,7 +69,7 @@ def measure(
             case=case_dir.name,
             expected=len(expected),
             rules_found=sum(e["nodes"] in chains for e in expected),
-            rules_false_hops=sum(bool(_hops(c) & forbidden) for c in chains),
+            rules_false_hops=sum(_false(c, forbidden, trapped) for c in chains),
         )
         if chat is None:
             return res
@@ -76,7 +81,7 @@ def measure(
             "agent_verified_new": r.new_verified_paths,
             "agent_right": sum(bool(_hops(h) & gaps) for h in hyps),
             "agent_wrong": sum(not _hops(h) & gaps for h in hyps),
-            "agent_false_hops": sum(bool(_hops(p) & forbidden) for p in hyps + verified),
+            "agent_false_hops": sum(_false(p, forbidden, trapped) for p in hyps + verified),
             "agent_seconds": r.seconds,
         }
     )

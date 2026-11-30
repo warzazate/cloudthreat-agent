@@ -50,7 +50,10 @@ Rules:
 FINAL = """Exploration is over. List the paths you believe exist but could not verify: either
 the Terraform is unresolved, or no rule covers one hop (for example code execution on a
 resource that runs as a managed identity). Give node IDs copied from tool results and one
-short reason each. Return an empty list if there are none."""
+short reason each. Each hop goes from a principal (user, service principal or managed
+identity) to a principal or crown jewel it can take over: never end a hop on a resource such
+as a VM, an Automation Account or a Logic App, go on to the identity it runs as.
+Return an empty list if there are none."""
 # v2 (filled example, "must be in the list") made qwen3:4b answer [] everywhere: 0/5 vs 1/5
 RETRY = "Your answer was not valid JSON of the expected shape. Answer again, JSON only."
 NUDGE = "Do not write tool calls as text: call the tool, or stop if you are done."
@@ -95,7 +98,10 @@ class AgentReport(BaseModel):
     error: str | None = None
 
 
-def ollama_chat(model: str, timeout: float = 600.0) -> ChatFn:
+def ollama_chat(model: str, timeout: float = 600.0, think: bool = False) -> ChatFn:
+    """think=False: direct answers (thinking models such as qwen3.5 otherwise reason first,
+    slower and noisier JSON); accepted by non-thinking models too. The server comes from
+    OLLAMA_HOST (default localhost)."""
     import ollama
 
     client = ollama.Client(timeout=timeout)
@@ -106,7 +112,12 @@ def ollama_chat(model: str, timeout: float = 600.0) -> ChatFn:
         fmt: dict[str, Any] | None,
     ) -> dict[str, Any]:
         r = client.chat(
-            model=model, messages=messages, tools=tools, format=fmt, options={"temperature": 0}
+            model=model,
+            messages=messages,
+            tools=tools,
+            format=fmt,
+            think=think,
+            options={"temperature": 0},
         )
         calls = [
             {"name": c.function.name, "arguments": dict(c.function.arguments)}

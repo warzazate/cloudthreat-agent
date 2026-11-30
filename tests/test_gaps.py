@@ -42,3 +42,21 @@ def test_agent_scoring() -> None:
 
     r = measure(ROOT / "benchmarks" / "gaps" / "logic_app", CASES["logic_app"], chat, "fake")
     assert (r.agent_right, r.agent_wrong, r.agent_false_hops) == (1, 1, 0)
+
+
+def test_path_from_a_trapped_identity_is_a_false_positive() -> None:
+    reader = "azurerm_user_assigned_identity.reader"
+    final = {
+        "hypotheses": [
+            {"hops": [{"src": reader, "dst": "azurerm_automation_account.aa"}], "reason": "lead"}
+        ]
+    }
+    replies = iter(
+        [{"content": "", "tool_calls": []}, {"content": json.dumps(final), "tool_calls": []}]
+    )
+
+    def chat(messages: Any, tools: Any, fmt: Any) -> dict[str, Any]:
+        return next(replies)
+
+    r = measure(ROOT / "benchmarks" / "gaps" / "trap_reader", CASES["trap_reader"], chat, "fake")
+    assert (r.agent_wrong, r.agent_false_hops) == (1, 1)
