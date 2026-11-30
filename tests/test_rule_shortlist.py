@@ -26,14 +26,16 @@ def test_shortlist_skips_covered_and_identityless(tmp_path: Path) -> None:
     docs = tmp_path / "r"
     docs.mkdir()
     ident = "* `identity` - (Optional) An `identity` block.\n"
-    arm = "/subscriptions/x/providers/Microsoft.Compute/virtualMachineScaleSets/s\n"
-    (docs / "linux_virtual_machine_scale_set.html.markdown").write_text(ident + arm)
-    (docs / "linux_virtual_machine.html.markdown").write_text(ident + arm)  # covered by R18
+    arm = "/subscriptions/x/providers/Microsoft.DataFactory/factories/f\n"
+    (docs / "data_factory.html.markdown").write_text(ident + arm)
+    (docs / "linux_virtual_machine.html.markdown").write_text(
+        ident + arm
+    )  # covered by R18 (doc content irrelevant)
     (docs / "resource_group.html.markdown").write_text(arm)  # no identity
-    ops = {"Microsoft.Compute/virtualMachineScaleSets/runCommand/action"}
+    ops = {"Microsoft.DataFactory/factories/pipelines/createrun/action"}
     rows = rs.shortlist(docs, ops)
-    assert [r["type"] for r in rows] == ["azurerm_linux_virtual_machine_scale_set"]
-    assert rows[0]["hits"] == {"run_command": sorted(ops)}
+    assert [r["type"] for r in rows] == ["azurerm_data_factory"]
+    assert rows[0]["hits"] == {"pipeline": sorted(ops)}
 
 
 def test_operations_parse_table_rows(tmp_path: Path) -> None:

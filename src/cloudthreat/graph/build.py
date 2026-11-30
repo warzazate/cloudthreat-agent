@@ -80,6 +80,26 @@ CAPABILITIES: list[tuple[str, str, list[str]]] = [
         ["Microsoft.Logic/workflows/write"],
     ),
     (
+        "CAN_EXECUTE_CODE",
+        "vmss",
+        [  # runs as SYSTEM / root on the instances, which reach IMDS like any VM
+            "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/runCommand/action",
+            "Microsoft.Compute/virtualMachineScaleSets/extensions/write",
+        ],
+    ),
+    (
+        "CAN_EXECUTE_CODE",
+        "container_group",
+        # exec into the container, then ask IMDS for its token (Linux containers only)
+        ["Microsoft.ContainerInstance/containerGroups/containers/exec/action"],
+    ),
+    (
+        "CAN_EXECUTE_CODE",
+        "aks",
+        # command invoke = kubectl on the cluster; pods on the nodes reach the kubelet identity
+        ["Microsoft.ContainerService/managedClusters/runCommand/action"],
+    ),
+    (
         "CAN_READ_SECRET",
         "key_vault",
         [
@@ -102,12 +122,23 @@ CAPABILITIES: list[tuple[str, str, list[str]]] = [
 def resource_kind(rtype: str) -> str | None:
     if rtype.endswith("virtual_machine"):
         return "vm"
-    if "function_app" in rtype or "web_app" in rtype or rtype == "azurerm_app_service":
+    # a Standard logic app is a Microsoft.Web/sites resource (kind functionapp,workflowapp)
+    if (
+        "function_app" in rtype
+        or "web_app" in rtype
+        or rtype in ("azurerm_app_service", "azurerm_logic_app_standard")
+    ):
         return "app"
+    # shortcut: Flexible (orchestrated) scale sets also hold plain VMs that R18 covers only when
+    # declared as azurerm_*_virtual_machine; add VM actions here if a project needs it
+    if rtype.endswith("virtual_machine_scale_set"):
+        return "vmss"
+    if rtype == "azurerm_container_group":
+        return "container_group"
+    if rtype in ("azurerm_kubernetes_cluster", "azurerm_kubernetes_automatic_cluster"):
+        return "aks"
     if rtype == "azurerm_automation_account":
         return "automation"
-    # shortcut: Consumption workflows only; Standard (azurerm_logic_app_standard) runs on
-    # App Service (Microsoft.Web actions), add it when a project uses it
     if rtype == "azurerm_logic_app_workflow":
         return "logic_app"
     if rtype == "azurerm_key_vault":

@@ -289,6 +289,46 @@ RULES: list[Rule] = [
         _exec_takeover("logic_app"),
     ),
     Rule(
+        "R25",
+        "VM scale set Run Command / extension: takes over its managed identity",
+        ("T1651", "T1078.004"),
+        (
+            f"{MS}/azure/role-based-access-control/permissions/compute",
+            f"{MS}/azure/virtual-machines/run-command-overview",
+            "https://microsoft.github.io/Azure-Threat-Research-Matrix/Execution/AZT301/AZT301",
+            "https://www.netspi.com/blog/technical-blog/adversary-simulation/"
+            "7-ways-to-execute-command-on-azure-virtual-machine-virtual-machine-scale-sets/",
+            f"{MS}/entra/identity/managed-identities-azure-resources/how-managed-identities-work-vm",
+            f"{ATTACK}/T1651/",
+        ),
+        _exec_takeover("vmss"),
+    ),
+    Rule(
+        "R26",
+        "Exec into a container instance: takes over its managed identity (Linux containers)",
+        ("T1609", "T1078.004"),
+        (
+            f"{MS}/azure/role-based-access-control/permissions/containers",
+            f"{MS}/azure/container-instances/container-instances-exec",
+            f"{MS}/azure/container-instances/container-instances-managed-identity",
+            f"{ATTACK}/T1609/",
+        ),
+        _exec_takeover("container_group"),
+    ),
+    Rule(
+        "R27",
+        "AKS command invoke: takes over the nodes' kubelet identity via IMDS (medium confidence)",
+        ("T1609", "T1552.005"),
+        (
+            f"{MS}/azure/role-based-access-control/permissions/containers",
+            f"{MS}/azure/aks/access-private-cluster",
+            "https://microsoft.github.io/Azure-Threat-Research-Matrix/CredentialAccess/AZT601/AZT601-2",
+            "https://cymulate.com/blog/aks-runcommand-token-theft-cross-cluster-lateral-movement/",
+            f"{ATTACK}/T1552/005/",
+        ),
+        _exec_takeover("aks"),
+    ),
+    Rule(
         "R20",
         "Reads Key Vault secrets (credentials stored there)",
         ("T1555.006",),

@@ -100,4 +100,7 @@ SPECS: dict[str, LogSpec] = {
     "R22": _SECRET_GET,
     "R23": LogSpec("activitylogs", _actions("automation"), (ACTIVITY,), _SUCCEEDED),
     "R24": LogSpec("activitylogs", _actions("logic_app"), (ACTIVITY,), _SUCCEEDED),
+    "R25": LogSpec("activitylogs", _actions("vmss"), (ACTIVITY,), _SUCCEEDED),
+    "R26": LogSpec("activitylogs", _actions("container_group"), (ACTIVITY,), _SUCCEEDED),
+    "R27": LogSpec("activitylogs", _actions("aks"), (ACTIVITY,), _SUCCEEDED),
 }

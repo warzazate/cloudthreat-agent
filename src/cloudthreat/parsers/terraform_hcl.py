@@ -311,6 +311,9 @@ def parse_dir(path: Path) -> Inventory:
     )
 
 
+AKS_TYPES = ("azurerm_kubernetes_cluster", "azurerm_kubernetes_automatic_cluster")
+
+
 def _identities(resources: list[Resource]) -> list[Identity]:
     identities = {
         r.address: Identity(address=r.address, kind=IDENTITY_TYPES[r.type])
@@ -318,6 +321,13 @@ def _identities(resources: list[Resource]) -> list[Identity]:
         if r.type in IDENTITY_TYPES
     }
     for r in resources:
+        if r.type in AKS_TYPES:
+            # runCommand reaches the nodes' kubelet identity, not the control-plane `identity`
+            # shortcut: kubelet identity created by AKS itself (no block) is not modelled
+            for uai in r.refs.get("kubelet_identity", []):
+                if uai in identities:
+                    identities[uai].attached_to.append(r.address)
+            continue
         blocks = r.attributes.get("identity")
         if not isinstance(blocks, list):
             continue

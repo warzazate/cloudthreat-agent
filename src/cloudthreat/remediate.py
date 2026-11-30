@@ -37,6 +37,9 @@ STRIDE: dict[str, tuple[str, ...]] = {
     "R22": (SPOOFING, DISCLOSURE),
     "R23": (SPOOFING, ELEVATION),
     "R24": (SPOOFING, ELEVATION),
+    "R25": (SPOOFING, ELEVATION),
+    "R26": (SPOOFING, ELEVATION),
+    "R27": (SPOOFING, ELEVATION),
 }
 STRIDE_SOURCE = "https://learn.microsoft.com/azure/security/develop/threat-modeling-tool-threats"
 MAX_CANDIDATES = 20  # shortcut: one re-scan per candidate; raise if real projects need more

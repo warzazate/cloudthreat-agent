@@ -3,7 +3,7 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
-from cloudthreat.graph.build import ENTRA, build_graph
+from cloudthreat.graph.build import ENTRA, build_graph, resource_kind
 from cloudthreat.parsers.terraform_hcl import parse_dir
 from cloudthreat.rules import (
     AZURE_ROOT,
@@ -147,3 +147,76 @@ def test_r24_logic_app_workflow_takeover() -> None:
     g.add_edge("dev", "la", key="CAN_EXECUTE_CODE")
     g.add_edge("la", "uai", key="RUNS_AS")
     assert found(g, "R24") == {("dev", "uai")}
+
+
+def test_r25_r26_r27_compute_takeovers() -> None:
+    g = nx.MultiDiGraph()
+    for node, rtype in [
+        ("ss", "azurerm_linux_virtual_machine_scale_set"),
+        ("aci", "azurerm_container_group"),
+        ("aks", "azurerm_kubernetes_cluster"),
+    ]:
+        g.add_node(node, type=rtype)
+        g.add_edge("dev", node, key="CAN_EXECUTE_CODE")
+        g.add_edge(node, f"{node}_mi", key="RUNS_AS")
+    assert found(g, "R25") == {("dev", "ss_mi")}
+    assert found(g, "R26") == {("dev", "aci_mi")}
+    assert found(g, "R27") == {("dev", "aks_mi")}
+    assert found(g, "R18") == set()  # a scale set is not a VM for R18
+
+
+def test_r25_r27_from_terraform_with_traps(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        """
+resource "azurerm_resource_group" "rg" {
+  name = "rg"
+}
+resource "azurerm_user_assigned_identity" "dev" {
+  name = "dev"
+}
+resource "azurerm_user_assigned_identity" "reader" {
+  name = "reader"
+}
+resource "azurerm_user_assigned_identity" "kubelet" {
+  name = "kubelet"
+}
+resource "azurerm_linux_virtual_machine_scale_set" "ss" {
+  name = "ss"
+  resource_group_name = azurerm_resource_group.rg.name
+  identity {
+    type = "SystemAssigned"
+  }
+}
+resource "azurerm_kubernetes_cluster" "aks" {
+  name = "aks"
+  resource_group_name = azurerm_resource_group.rg.name
+  identity {
+    type = "SystemAssigned"
+  }
+  kubelet_identity {
+    user_assigned_identity_id = azurerm_user_assigned_identity.kubelet.id
+  }
+}
+resource "azurerm_role_assignment" "dev_contrib" {
+  principal_id         = azurerm_user_assigned_identity.dev.principal_id
+  role_definition_name = "Contributor"
+  scope                = azurerm_resource_group.rg.id
+}
+resource "azurerm_role_assignment" "reader" {
+  principal_id         = azurerm_user_assigned_identity.reader.principal_id
+  role_definition_name = "Reader"
+  scope                = azurerm_resource_group.rg.id
+}
+"""
+    )
+    g = build_graph(parse_dir(tmp_path))
+    dev = "azurerm_user_assigned_identity.dev"
+    assert found(g, "R25") == {(dev, "azurerm_linux_virtual_machine_scale_set.ss.identity")}
+    # kubelet identity only: runCommand does not reach the control-plane identity
+    assert found(g, "R27") == {(dev, "azurerm_user_assigned_identity.kubelet")}
+    assert all(src != "azurerm_user_assigned_identity.reader" for src, _ in found(g, "R25"))
+
+
+def test_logic_app_standard_is_an_app_service() -> None:
+    assert resource_kind("azurerm_logic_app_standard") == "app"
+    assert resource_kind("azurerm_orchestrated_virtual_machine_scale_set") == "vmss"
