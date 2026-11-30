@@ -1,12 +1,17 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from cloudthreat import __version__
 from cloudthreat.cli import main
 
+FIXTURE = Path(__file__).parent / "fixtures" / "basic"
 
-def test_main_returns_zero(capsys: pytest.CaptureFixture[str]) -> None:
+
+def test_main_without_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
     assert main([]) == 0
-    assert __version__ in capsys.readouterr().out
+    assert "scan" in capsys.readouterr().out
 
 
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
@@ -14,3 +19,15 @@ def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
         main(["--version"])
     assert exc.value.code == 0
     assert __version__ in capsys.readouterr().out
+
+
+def test_scan_prints_inventory_json(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["scan", str(FIXTURE)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert {"resources", "identities", "role_assignments", "unresolved"} <= out.keys()
+
+
+def test_scan_rejects_missing_directory(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["scan", str(tmp_path / "nope")])
+    assert exc.value.code == 2
