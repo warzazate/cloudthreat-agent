@@ -98,3 +98,54 @@ def test_role_warnings_flags_unknown_builtin_roles() -> None:
         Inventory(resources=[], identities=[], role_assignments=[unknown], unresolved=[])
     )
     assert "Backup Contributor" in w and "azurerm_role_assignment.backup" in w
+
+
+def test_key_vault_secret_holding_a_credential(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        """
+resource "azuread_user" "u" {
+  user_principal_name = "u@example.onmicrosoft.com"
+}
+resource "azuread_application" "a" {
+  display_name = "a"
+}
+resource "azuread_service_principal" "a" {
+  client_id = azuread_application.a.client_id
+}
+resource "azuread_application_password" "a" {
+  application_id = azuread_application.a.id
+}
+resource "azuread_service_principal_password" "s" {
+  service_principal_id = azuread_service_principal.a.id
+}
+resource "azurerm_key_vault" "kv" {
+  name = "kv"
+}
+resource "azurerm_key_vault" "kv2" {
+  name = "kv2"
+}
+resource "azurerm_key_vault_secret" "pw" {
+  value        = azuread_user.u.password
+  key_vault_id = azurerm_key_vault.kv.id
+}
+resource "azurerm_key_vault_secret" "app" {
+  value        = azuread_application_password.a.value
+  key_vault_id = azurerm_key_vault.kv.id
+}
+resource "azurerm_key_vault_secret" "sp" {
+  value        = azuread_service_principal_password.s.value
+  key_vault_id = azurerm_key_vault.kv2.id
+}
+resource "azurerm_key_vault_secret" "name_only" {
+  value        = azuread_user.u.display_name
+  key_vault_id = azurerm_key_vault.kv.id
+}
+"""
+    )
+    g = build_graph(parse_dir(tmp_path))
+    held = {(u, v) for u, v, k in g.edges(keys=True) if k == "STORES_CREDENTIAL_OF"}
+    assert held == {
+        ("azurerm_key_vault.kv", "azuread_user.u"),  # user password
+        ("azurerm_key_vault.kv", "azuread_service_principal.a"),  # application password
+        ("azurerm_key_vault.kv2", "azuread_service_principal.a"),  # SP password
+    }  # a display name is not a credential

@@ -73,6 +73,7 @@ class Finding(BaseModel):
     node_id: str  # Terraform address, same as the graph node
     message: str
     url: str | None = None
+    on_attack_path: bool = False  # node lies on an attack path: review first
 
 
 class PathStep(BaseModel):
@@ -90,3 +91,14 @@ class AttackPath(BaseModel):
     steps: list[PathStep]  # real graph edges only
     techniques: list[str]  # MITRE ATT&CK IDs
     sources: list[str]  # documentation and research backing the rule
+
+
+class AttackChain(BaseModel):
+    """Escalation links chained from an entry point to a crown jewel."""
+
+    entry: str
+    target: str
+    links: list[AttackPath]
+    techniques: list[str]  # union of the links' techniques, in path order
+    sources: list[str]
+    alternatives: int  # other chains between the same entry and target (counted, not listed)

@@ -1,0 +1,84 @@
+from pathlib import Path
+
+import networkx as nx
+import pytest
+import yaml
+
+from cloudthreat.graph.build import build_graph
+from cloudthreat.models import Finding, Severity
+from cloudthreat.parsers.terraform_hcl import parse_dir
+from cloudthreat.paths import find_chains, prioritize
+from cloudthreat.rules import AZURE_ROOT, GLOBAL_ADMIN, find_paths
+
+ROOT = Path(__file__).parents[1]
+FIXTURE = Path(__file__).parent / "fixtures" / "basic"
+XMGOAT = ROOT / "labs" / "xmgoat" / "scenarios"
+GROUND_TRUTH = yaml.safe_load((ROOT / "ground_truth" / "xmgoat.yaml").read_text())
+
+
+def chains_of(path: Path) -> list:
+    g = build_graph(parse_dir(path))
+    return find_chains(g, find_paths(g))
+
+
+def nodes(chain) -> list[str]:
+    return [chain.entry] + [link.target for link in chain.links]
+
+
+def test_fixture_chains_go_from_entry_to_jewel() -> None:
+    by_target = {c.target: c for c in chains_of(FIXTURE) if c.entry == "azuread_user.alice"}
+    # alice owns the app -> its SP holds RoleManagement.ReadWrite.Directory -> Global Admin -> root
+    assert [link.rule_id for link in by_target[GLOBAL_ADMIN].links] == ["R17", "R14"]
+    assert [link.rule_id for link in by_target[AZURE_ROOT].links] == ["R17", "R14", "R13"]
+    assert by_target[AZURE_ROOT].techniques[0] == "T1098.001"  # path order, no duplicates
+    assert [link.rule_id for link in by_target["azurerm_key_vault.kv"].links] == ["R17", "R20"]
+
+
+def test_r15_is_chained_through_r14() -> None:
+    from cloudthreat.models import AttackPath
+
+    link = AttackPath(
+        rule_id="R15",
+        title="",
+        entry="sp",
+        target="graph_permission:RoleManagement.ReadWrite.Directory",
+        steps=[],
+        techniques=[],
+        sources=[],
+    )
+    (c, root) = sorted(
+        find_chains(nx.MultiDiGraph(), [link]), key=lambda c: c.target != GLOBAL_ADMIN
+    )
+    assert [x.rule_id for x in c.links] == ["R15", "R14"] and c.target == GLOBAL_ADMIN
+    assert [x.rule_id for x in root.links] == ["R15", "R14", "R13"]
+
+
+def test_prioritize_puts_path_findings_first() -> None:
+    chains = [c for c in chains_of(FIXTURE) if c.target == "azurerm_key_vault.kv"]
+    f = [
+        Finding(scanner="trivy", rule_id="A", severity=Severity.CRITICAL, node_id="x", message=""),
+        Finding(
+            scanner="checkov",
+            rule_id="B",
+            severity=Severity.UNKNOWN,
+            node_id="azurerm_key_vault.kv",
+            message="",
+        ),
+    ]
+    out = prioritize(f, chains)
+    assert [x.rule_id for x in out] == ["B", "A"] and out[0].on_attack_path
+
+
+@pytest.mark.skipif(not XMGOAT.exists(), reason="labs submodules not checked out")
+@pytest.mark.parametrize("scenario", sorted(GROUND_TRUTH["scenarios"]))
+def test_xmgoat_ground_truth(scenario: str) -> None:
+    found = {
+        (tuple(nodes(c)), tuple(link.rule_id for link in c.links))
+        for c in chains_of(XMGOAT / scenario)
+    }
+    for expected in GROUND_TRUTH["scenarios"][scenario]["paths"]:
+        assert (tuple(expected["nodes"]), tuple(expected["rules"])) in found
+
+
+def test_implied_links_need_a_reached_capability() -> None:
+    assert find_chains(nx.MultiDiGraph(), []) == []

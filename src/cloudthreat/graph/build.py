@@ -160,6 +160,27 @@ def _identity_of(addresses: list[str], identities: set[str]) -> str | None:
     return None
 
 
+def _credential_owner(
+    ref: str, raw: str, by_address: dict[str, Resource], identities: set[str]
+) -> str | None:
+    """Principal whose credential the expression `raw` reads through `ref`, if any:
+    a user's password, or the secret of an application / service principal password."""
+    if ref in identities and f"{ref}.password" in raw:
+        return ref
+    pw = by_address.get(ref)
+    if pw is None or f"{ref}.value" not in raw:
+        return None
+    if pw.type == "azuread_service_principal_password":
+        return next(iter(pw.refs.get("service_principal_id", [])), None)
+    if pw.type == "azuread_application_password":
+        apps = pw.refs.get("application_id", []) + pw.refs.get("application_object_id", [])
+        for sp in by_address.values():  # the application signs in as its service principal
+            sp_apps = sp.refs.get("client_id", []) + sp.refs.get("application_id", [])
+            if sp.type == "azuread_service_principal" and set(apps) & set(sp_apps):
+                return sp.address
+    return None
+
+
 def build_graph(inv: Inventory) -> nx.MultiDiGraph[str]:
     g: nx.MultiDiGraph[str] = nx.MultiDiGraph()
     by_address = {r.address: r for r in inv.resources}
@@ -220,6 +241,18 @@ def build_graph(inv: Inventory) -> nx.MultiDiGraph[str]:
                     grants(n, actions, not_actions) for n in needed
                 ):
                     g.add_edge(a.principal, res.address, key=edge, via=a.address)
+
+    # STORES_CREDENTIAL_OF: a Key Vault secret whose value is a principal's credential
+    for r in inv.resources:
+        if r.type != "azurerm_key_vault_secret":
+            continue
+        raw = str(r.attributes.get("value", ""))
+        for ref in r.refs.get("value", []):
+            holder = _credential_owner(ref, raw, by_address, identities)
+            if holder is None:
+                continue
+            for vault in r.refs.get("key_vault_id", []):  # one edge per (vault, holder)
+                g.add_edge(vault, holder, key="STORES_CREDENTIAL_OF", via=r.address)
 
     # Key Vault access policies (inline blocks and standalone resources)
     for r in inv.resources:

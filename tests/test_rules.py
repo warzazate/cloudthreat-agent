@@ -5,7 +5,14 @@ import pytest
 
 from cloudthreat.graph.build import ENTRA, build_graph
 from cloudthreat.parsers.terraform_hcl import parse_dir
-from cloudthreat.rules import AZURE_ROOT, GLOBAL_ADMIN, RULES, TENANT_APPS, find_paths
+from cloudthreat.rules import (
+    AZURE_ROOT,
+    GLOBAL_ADMIN,
+    GRAPH_ROLE_MANAGEMENT,
+    RULES,
+    TENANT_APPS,
+    find_paths,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "basic"
 XMGOAT = Path(__file__).parents[1] / "labs" / "xmgoat" / "scenarios"
@@ -86,13 +93,20 @@ def test_r12_r13_global_admin() -> None:
 
 
 def test_r15_r16_graph_permissions() -> None:
+    # R15 concludes only the Graph permission it can grant itself; paths.py chains R14 after it
     assert found(_tiny("AppRoleAssignment.ReadWrite.All", "app_role"), "R15") == {
-        ("sp.attacker", GLOBAL_ADMIN)
+        ("sp.attacker", GRAPH_ROLE_MANAGEMENT)
     }
     assert found(_tiny("Application.ReadWrite.All", "app_role"), "R16") == {
         ("sp.attacker", "sp.victim"),
         ("sp.attacker", TENANT_APPS),
     }
+
+
+def test_r22_stored_credential() -> None:
+    g = nx.MultiDiGraph()
+    g.add_edge("kv", "user", key="STORES_CREDENTIAL_OF", via="azurerm_key_vault_secret.s")
+    assert found(g, "R22") == {("kv", "user")}
 
 
 def test_r19_app_service_exec_takeover() -> None:
@@ -108,7 +122,7 @@ def test_r19_app_service_exec_takeover() -> None:
     ("scenario", "rules"),
     [
         (1, {"R17", "R18", "R21"}),
-        (2, {"R10", "R20"}),
+        (2, {"R10", "R20", "R22"}),
         (3, {"R11", "R12", "R13", "R19"}),
         (4, {"R11", "R14", "R19"}),
         (5, {"R17", "R19", "R20", "R21"}),

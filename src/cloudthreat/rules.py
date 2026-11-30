@@ -22,6 +22,8 @@ GLOBAL_ADMIN = "entra_role:Global Administrator"
 AZURE_ROOT = "azure_scope:/ (User Access Administrator)"
 # the role / permission covers every application in the tenant, not only those in this Terraform
 TENANT_APPS = "entra:any application in the tenant (outside this Terraform)"
+# R15 proves only this capability; paths.py chains it to Global Administrator through R14
+GRAPH_ROLE_MANAGEMENT = "graph_permission:RoleManagement.ReadWrite.Directory"
 
 type Graph = nx.MultiDiGraph[str]  # lazy: MultiDiGraph is generic only in the type stubs
 Match = Iterator[tuple[str, list[PathStep]]]  # (target, steps)
@@ -105,7 +107,12 @@ def m_graph_role_management(g: Graph) -> Match:
 
 def m_graph_app_role_assignment(g: Graph) -> Match:
     for u, v, d in _graph_permission("AppRoleAssignment.ReadWrite.All")(g):
-        yield GLOBAL_ADMIN, [_step(u, v, "HAS_ROLE", d.get("role"))]
+        yield GRAPH_ROLE_MANAGEMENT, [_step(u, v, "HAS_ROLE", d.get("role"))]
+
+
+def m_stored_credential(g: Graph) -> Match:
+    for u, v, d in _edges(g, "STORES_CREDENTIAL_OF"):
+        yield v, [_step(u, v, "STORES_CREDENTIAL_OF", d.get("via"))]
 
 
 def m_graph_application_rw(g: Graph) -> Match:
@@ -196,7 +203,7 @@ RULES: list[Rule] = [
     ),
     Rule(
         "R15",
-        "Graph AppRoleAssignment.ReadWrite.All: grants itself any Graph permission (then R14)",
+        "Graph AppRoleAssignment.ReadWrite.All: grants itself RoleManagement.ReadWrite.Directory",
         ("T1098.003",),
         (
             f"{MS}/graph/permissions-reference",
@@ -267,6 +274,18 @@ RULES: list[Rule] = [
         ("T1530",),
         (f"{MS}/azure/role-based-access-control/permissions/storage", f"{ATTACK}/T1530/"),
         _direct("CAN_READ_DATA"),
+    ),
+    Rule(
+        "R22",
+        "Key Vault secret holds a principal's credential: who reads the vault signs in as it",
+        ("T1555.006", "T1078.004"),
+        (
+            f"{MS}/azure/key-vault/secrets/about-secrets",
+            f"{BH}/az-get-secrets",
+            f"{ATTACK}/T1555/006/",
+            f"{ATTACK}/T1078/004/",
+        ),
+        m_stored_credential,
     ),
 ]
 

@@ -10,6 +10,7 @@ import networkx as nx
 from cloudthreat import __version__
 from cloudthreat.graph.build import attach_findings, build_graph, role_warnings
 from cloudthreat.parsers.terraform_hcl import parse_dir
+from cloudthreat.paths import find_chains, prioritize
 from cloudthreat.rules import find_paths
 from cloudthreat.scanners import run_scanners
 
@@ -43,11 +44,14 @@ def main(argv: list[str] | None = None) -> int:
         unattached = attach_findings(graph, findings)
         for w in warnings:
             print(f"warning: {w}", file=sys.stderr)
+        links = find_paths(graph)
+        chains = find_chains(graph, links)
         out = {
             "inventory": inv.model_dump(mode="json"),
             "graph": nx.node_link_data(graph, edges="edges"),
-            "attack_paths": [p.model_dump(mode="json") for p in find_paths(graph)],
-            "findings": [f.model_dump(mode="json") for f in findings],
+            "attack_paths": [c.model_dump(mode="json") for c in chains],
+            "escalation_links": [p.model_dump(mode="json") for p in links],
+            "findings": [f.model_dump(mode="json") for f in prioritize(findings, chains)],
             "unattached_findings": len(unattached),
             "warnings": warnings,
         }

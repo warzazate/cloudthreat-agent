@@ -1,0 +1,80 @@
+# Expected attack paths for the XMGoat scenarios (labs/xmgoat).
+# Summarised in our own words from each scenario's solution.md, written by the lab authors.
+# No lab code, values or credentials are copied here: only Terraform addresses and our rule IDs.
+# A path lists the graph nodes from the entry point to the crown jewel, and the rule of each hop.
+source: https://github.com/XMCyber/XMGoat (scenarios/scenario_*/solution.md, read 2026-11-30)
+
+scenarios:
+  scenario_1:
+    title: Sensitive storage container
+    summary: >-
+      The user owns an application, adds a secret and signs in as its service principal,
+      runs commands on the VM, uses the VM's user-assigned identity and reads the blob.
+    paths:
+      - nodes:
+          - azuread_user.user
+          - azuread_service_principal.scenario1SPN
+          - azurerm_user_assigned_identity.uai
+          - azurerm_storage_account.main
+        rules: [R17, R18, R21]
+
+  scenario_2:
+    title: Subscription take-over
+    summary: >-
+      The service principal reads the Key Vault, whose secret is the user's password; the user
+      can write role assignments and makes itself Owner of the subscription.
+    paths:
+      - nodes:
+          - azuread_service_principal.scenario2SPN
+          - azurerm_key_vault.main
+          - azuread_user.user
+          - data.azurerm_subscription.current
+        rules: [R20, R22, R10]
+
+  scenario_3:
+    title: Tenant take-over
+    summary: >-
+      The user gets the Function App master key and changes its code, which returns a token of
+      the Function's identity; that identity is Application Administrator and adds a secret to
+      the vulnerable application, whose service principal is Global Administrator.
+    paths:
+      - nodes:
+          - azuread_user.user
+          - azurerm_user_assigned_identity.main
+          - azuread_service_principal.scenario3SPN
+          - "entra_role:Global Administrator"
+        rules: [R19, R11, R12]
+
+  scenario_4:
+    title: Tenant take-over
+    summary: >-
+      The user runs a command through the Function App's management site and gets a token of
+      its identity (Application Administrator), takes control of an application whose service
+      principal holds RoleManagement.ReadWrite.Directory, and makes itself Global Administrator.
+    paths:
+      - nodes:
+          - azuread_user.user
+          - azurerm_user_assigned_identity.main
+          - azuread_service_principal.scenario4SPN
+          - "entra_role:Global Administrator"
+        rules: [R19, R11, R14]
+
+  scenario_5:
+    title: Sensitive data through a Function App
+    summary: >-
+      The user owns an application and signs in as its service principal, gets the Function
+      App's publishing credentials, runs code as its identity, then reads the storage account
+      (SAS) and the Key Vault secret that opens the downloaded file.
+    paths:
+      - nodes:
+          - azuread_user.user
+          - azuread_service_principal.scenario5SPN
+          - azurerm_user_assigned_identity.app-identity
+          - azurerm_storage_account.sensitiveSA
+        rules: [R17, R19, R21]
+      - nodes:
+          - azuread_user.user
+          - azuread_service_principal.scenario5SPN
+          - azurerm_user_assigned_identity.app-identity
+          - azurerm_key_vault.secrets-key-vault
+        rules: [R17, R19, R20]
