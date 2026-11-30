@@ -27,6 +27,7 @@ def test_scan_prints_inventory_graph_and_findings(capsys: pytest.CaptureFixture[
     assert {"resources", "identities", "role_assignments", "unresolved"} <= out["inventory"].keys()
     assert {"nodes", "edges"} <= out["graph"].keys()
     assert out["findings"] == [] and out["warnings"] == []
+    assert {p["rule_id"] for p in out["attack_paths"]} >= {"R14", "R17", "R18"}
 
 
 def test_scan_rejects_missing_directory(tmp_path: Path) -> None:

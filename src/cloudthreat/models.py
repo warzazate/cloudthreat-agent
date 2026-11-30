@@ -73,3 +73,20 @@ class Finding(BaseModel):
     node_id: str  # Terraform address, same as the graph node
     message: str
     url: str | None = None
+
+
+class PathStep(BaseModel):
+    src: str
+    dst: str
+    edge: str  # graph edge type, e.g. OWNS, RUNS_AS
+    detail: str | None = None  # e.g. the role name on a HAS_ROLE step
+
+
+class AttackPath(BaseModel):
+    rule_id: str  # e.g. R17
+    title: str
+    entry: str  # identity the path starts from
+    target: str  # what the rule concludes the entry can reach
+    steps: list[PathStep]  # real graph edges only
+    techniques: list[str]  # MITRE ATT&CK IDs
+    sources: list[str]  # documentation and research backing the rule

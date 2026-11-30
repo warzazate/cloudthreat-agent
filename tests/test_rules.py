@@ -1,0 +1,114 @@
+from pathlib import Path
+
+import networkx as nx
+import pytest
+
+from cloudthreat.graph.build import ENTRA, build_graph
+from cloudthreat.parsers.terraform_hcl import parse_dir
+from cloudthreat.rules import AZURE_ROOT, GLOBAL_ADMIN, RULES, find_paths
+
+FIXTURE = Path(__file__).parent / "fixtures" / "basic"
+XMGOAT = Path(__file__).parents[1] / "labs" / "xmgoat" / "scenarios"
+
+
+def found(g: nx.MultiDiGraph, rule: str) -> set[tuple[str, str]]:
+    return {(p.entry, p.target) for p in find_paths(g) if p.rule_id == rule}
+
+
+@pytest.fixture(scope="module")
+def g() -> nx.MultiDiGraph:
+    return build_graph(parse_dir(FIXTURE))
+
+
+def test_every_rule_is_sourced() -> None:
+    for r in RULES:
+        assert any("learn.microsoft.com" in s for s in r.sources), (
+            r.id
+        )  # what the permission grants
+        assert any("bloodhound" in s or "attack.mitre.org" in s for s in r.sources), r.id
+        assert r.techniques, r.id
+
+
+def test_r10_role_assignment_write(g: nx.MultiDiGraph) -> None:
+    # User Access Administrator: yes. Contributor (NotActions Microsoft.Authorization/*/Write): no.
+    assert found(g, "R10") == {
+        ("azurerm_user_assigned_identity.uai", "data.azurerm_subscription.current")
+    }
+
+
+def test_r11_app_admin_reaches_other_service_principals(g: nx.MultiDiGraph) -> None:
+    assert found(g, "R11") == set()  # the only application SP is the admin itself
+    assert found(_tiny("Application Administrator"), "R11") == {("sp.attacker", "sp.victim")}
+
+
+def test_r14_graph_role_management(g: nx.MultiDiGraph) -> None:
+    assert found(g, "R14") == {("azuread_service_principal.app", GLOBAL_ADMIN)}
+
+
+def test_r17_owner_of_application(g: nx.MultiDiGraph) -> None:
+    (p,) = [p for p in find_paths(g) if p.rule_id == "R17"]
+    assert [s.edge for s in p.steps] == ["OWNS", "RUNS_AS"]
+    assert (p.entry, p.target) == ("azuread_user.alice", "azuread_service_principal.app")
+
+
+def test_r18_vm_exec_takeover_excludes_self(g: nx.MultiDiGraph) -> None:
+    assert found(g, "R18") == {
+        ("azurerm_linux_virtual_machine.vm.identity", "azurerm_user_assigned_identity.uai")
+    }
+
+
+def test_r20_r21_direct_access(g: nx.MultiDiGraph) -> None:
+    assert ("azuread_service_principal.app", "azurerm_key_vault.kv") in found(g, "R20")
+    assert ("azurerm_linux_virtual_machine.vm.identity", "azurerm_storage_account.sa") in found(
+        g, "R21"
+    )
+
+
+def _tiny(role: str, assignment: str = "entra_directory_role") -> nx.MultiDiGraph:
+    g = nx.MultiDiGraph()
+    g.add_node("sp.attacker", type="azuread_service_principal")
+    g.add_node("app.victim", type="azuread_application")
+    g.add_edge("app.victim", "sp.victim", key="RUNS_AS")
+    target = ENTRA if assignment == "entra_directory_role" else "sp.msgraph"
+    g.add_edge("sp.attacker", target, key="HAS_ROLE", assignment=assignment, role=role)
+    return g
+
+
+def test_r12_r13_global_admin() -> None:
+    g = _tiny("Global Administrator")
+    assert found(g, "R12") == {("sp.attacker", GLOBAL_ADMIN)}
+    assert found(g, "R13") == {("sp.attacker", AZURE_ROOT)}
+    assert found(_tiny("Privileged Role Administrator"), "R13") == set()
+
+
+def test_r15_r16_graph_permissions() -> None:
+    assert found(_tiny("AppRoleAssignment.ReadWrite.All", "app_role"), "R15") == {
+        ("sp.attacker", GLOBAL_ADMIN)
+    }
+    assert found(_tiny("Application.ReadWrite.All", "app_role"), "R16") == {
+        ("sp.attacker", "sp.victim")
+    }
+
+
+def test_r19_app_service_exec_takeover() -> None:
+    g = nx.MultiDiGraph()
+    g.add_node("func", type="azurerm_linux_function_app")
+    g.add_edge("user", "func", key="CAN_EXECUTE_CODE")
+    g.add_edge("func", "mi", key="RUNS_AS")
+    assert found(g, "R19") == {("user", "mi")}
+
+
+@pytest.mark.skipif(not XMGOAT.exists(), reason="labs submodules not checked out")
+@pytest.mark.parametrize(
+    ("scenario", "rules"),
+    [
+        (1, {"R17", "R18", "R21"}),
+        (2, {"R10", "R20"}),
+        (3, {"R11", "R12", "R13", "R19"}),
+        (4, {"R11", "R14", "R19"}),
+        (5, {"R17", "R19", "R20", "R21"}),
+    ],
+)
+def test_xmgoat_rules(scenario: int, rules: set[str]) -> None:
+    g = build_graph(parse_dir(XMGOAT / f"scenario_{scenario}"))
+    assert {p.rule_id for p in find_paths(g)} == rules

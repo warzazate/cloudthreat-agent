@@ -81,7 +81,7 @@ CAPABILITIES: list[tuple[str, str, list[str]]] = [
 ]
 
 
-def _kind(rtype: str) -> str | None:
+def resource_kind(rtype: str) -> str | None:
     if rtype.endswith("virtual_machine"):
         return "vm"
     if "function_app" in rtype or "web_app" in rtype or rtype == "azurerm_app_service":
@@ -111,7 +111,7 @@ def _role_permissions(
     return BUILTIN_ROLES.get((a.role or "").lower(), ([], []))
 
 
-def _grants(needed: str, actions: list[str], not_actions: list[str]) -> bool:
+def grants(needed: str, actions: list[str], not_actions: list[str]) -> bool:
     """Azure action matching: case-insensitive, '*' wildcards, not_actions subtracted."""
     n = needed.lower()
     return any(fnmatchcase(n, g.lower()) for g in actions) and not any(
@@ -131,7 +131,7 @@ def _covered(scope: str, by_address: dict[str, Resource]) -> list[Resource]:
 
 def _exposed(r: Resource, by_address: dict[str, Resource]) -> bool:
     """Reachable from the Internet at network level (authentication is a separate question)."""
-    kind = _kind(r.type)
+    kind = resource_kind(r.type)
     if r.attributes.get("public_network_access_enabled") is False:
         return False
     if kind == "app":
@@ -200,6 +200,8 @@ def build_graph(inv: Inventory) -> nx.MultiDiGraph[str]:
         if (role_res := by_address.get(a.role or "")) is not None:  # readable name, not an address
             attrs = role_res.attributes
             role_name = attrs.get("display_name") or attrs.get("name") or a.role
+        rbac = a.kind is AssignmentKind.AZURE_RBAC
+        actions, not_actions = _role_permissions(a, by_address) if rbac else ([], [])
         g.add_edge(
             a.principal,
             target,
@@ -207,14 +209,15 @@ def build_graph(inv: Inventory) -> nx.MultiDiGraph[str]:
             via=a.address,
             assignment=a.kind.value,
             role=role_name,
+            actions=actions,  # read by rules.py (e.g. roleAssignments/write)
+            not_actions=not_actions,
         )
-        if a.kind is not AssignmentKind.AZURE_RBAC:
-            continue  # shortcut: Entra roles / Graph permissions are interpreted by phase-2 rules
-        actions, not_actions = _role_permissions(a, by_address)
+        if not rbac:
+            continue  # Entra roles / Graph permissions are interpreted by rules.py
         for res in _covered(a.scope, by_address):
             for edge, kind, needed in CAPABILITIES:
-                if _kind(res.type) == kind and any(
-                    _grants(n, actions, not_actions) for n in needed
+                if resource_kind(res.type) == kind and any(
+                    grants(n, actions, not_actions) for n in needed
                 ):
                     g.add_edge(a.principal, res.address, key=edge, via=a.address)
 

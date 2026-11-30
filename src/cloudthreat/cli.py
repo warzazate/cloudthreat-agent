@@ -10,6 +10,7 @@ import networkx as nx
 from cloudthreat import __version__
 from cloudthreat.graph.build import attach_findings, build_graph
 from cloudthreat.parsers.terraform_hcl import parse_dir
+from cloudthreat.rules import find_paths
 from cloudthreat.scanners import run_scanners
 
 
@@ -21,7 +22,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command")
     scan = sub.add_parser(
-        "scan", help="parse a Terraform directory, print inventory, graph and findings as JSON"
+        "scan",
+        help="parse a Terraform directory, print graph, attack paths and findings as JSON",
     )
     scan.add_argument("path", type=Path, help="directory containing *.tf files")
     scan.add_argument("--skip-scanners", action="store_true", help="do not run Checkov and Trivy")
@@ -43,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         out = {
             "inventory": inv.model_dump(mode="json"),
             "graph": nx.node_link_data(graph, edges="edges"),
+            "attack_paths": [p.model_dump(mode="json") for p in find_paths(graph)],
             "findings": [f.model_dump(mode="json") for f in findings],
             "unattached_findings": len(unattached),
             "warnings": warnings,

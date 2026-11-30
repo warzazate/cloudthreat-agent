@@ -109,3 +109,10 @@ resource "azurerm_storage_account" "sa" {
   name                = "sa"
   resource_group_name = azurerm_resource_group.elsewhere.name
 }
+
+# User Access Administrator on the subscription: can grant itself any role (rule R10)
+resource "azurerm_role_assignment" "uai_uaa" {
+  scope                = data.azurerm_subscription.current.id
+  role_definition_name = "User Access Administrator"
+  principal_id         = azurerm_user_assigned_identity.uai.principal_id
+}
