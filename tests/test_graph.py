@@ -3,7 +3,8 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
-from cloudthreat.graph.build import ENTRA, INTERNET, build_graph
+from cloudthreat.graph.build import ENTRA, INTERNET, build_graph, role_warnings
+from cloudthreat.models import AssignmentKind, Inventory, RoleAssignment
 from cloudthreat.parsers.terraform_hcl import parse_dir
 
 FIXTURE = Path(__file__).parent / "fixtures" / "basic"
@@ -82,3 +83,18 @@ def test_xmgoat_scenario_1_chain() -> None:
         "azurerm_user_assigned_identity.uai",
         "azurerm_storage_account.main",
     ]
+
+
+def test_role_warnings_flags_unknown_builtin_roles() -> None:
+    assert role_warnings(parse_dir(FIXTURE)) == []  # every fixture role is known
+    unknown = RoleAssignment(
+        address="azurerm_role_assignment.backup",
+        kind=AssignmentKind.AZURE_RBAC,
+        principal="p",
+        role="Backup Contributor",
+        scope="s",
+    )
+    (w,) = role_warnings(
+        Inventory(resources=[], identities=[], role_assignments=[unknown], unresolved=[])
+    )
+    assert "Backup Contributor" in w and "azurerm_role_assignment.backup" in w

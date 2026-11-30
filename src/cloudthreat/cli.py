@@ -8,7 +8,7 @@ from pathlib import Path
 import networkx as nx
 
 from cloudthreat import __version__
-from cloudthreat.graph.build import attach_findings, build_graph
+from cloudthreat.graph.build import attach_findings, build_graph, role_warnings
 from cloudthreat.parsers.terraform_hcl import parse_dir
 from cloudthreat.rules import find_paths
 from cloudthreat.scanners import run_scanners
@@ -39,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         inv = parse_dir(args.path)
         graph = build_graph(inv)
         findings, warnings = ([], []) if args.skip_scanners else run_scanners(args.path)
+        warnings = role_warnings(inv) + warnings
         unattached = attach_findings(graph, findings)
         for w in warnings:
             print(f"warning: {w}", file=sys.stderr)

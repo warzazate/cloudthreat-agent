@@ -5,7 +5,7 @@ import pytest
 
 from cloudthreat.graph.build import ENTRA, build_graph
 from cloudthreat.parsers.terraform_hcl import parse_dir
-from cloudthreat.rules import AZURE_ROOT, GLOBAL_ADMIN, RULES, find_paths
+from cloudthreat.rules import AZURE_ROOT, GLOBAL_ADMIN, RULES, TENANT_APPS, find_paths
 
 FIXTURE = Path(__file__).parent / "fixtures" / "basic"
 XMGOAT = Path(__file__).parents[1] / "labs" / "xmgoat" / "scenarios"
@@ -37,8 +37,12 @@ def test_r10_role_assignment_write(g: nx.MultiDiGraph) -> None:
 
 
 def test_r11_app_admin_reaches_other_service_principals(g: nx.MultiDiGraph) -> None:
-    assert found(g, "R11") == set()  # the only application SP is the admin itself
-    assert found(_tiny("Application Administrator"), "R11") == {("sp.attacker", "sp.victim")}
+    # the only application SP in the fixture is the admin itself: tenant-wide target only
+    assert found(g, "R11") == {("azuread_service_principal.app", TENANT_APPS)}
+    assert found(_tiny("Application Administrator"), "R11") == {
+        ("sp.attacker", "sp.victim"),
+        ("sp.attacker", TENANT_APPS),
+    }
 
 
 def test_r14_graph_role_management(g: nx.MultiDiGraph) -> None:
@@ -86,7 +90,8 @@ def test_r15_r16_graph_permissions() -> None:
         ("sp.attacker", GLOBAL_ADMIN)
     }
     assert found(_tiny("Application.ReadWrite.All", "app_role"), "R16") == {
-        ("sp.attacker", "sp.victim")
+        ("sp.attacker", "sp.victim"),
+        ("sp.attacker", TENANT_APPS),
     }
 
 

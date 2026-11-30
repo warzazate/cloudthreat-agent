@@ -20,6 +20,8 @@ BH = "https://bloodhound.specterops.io/resources/edges"
 ATTACK = "https://attack.mitre.org/techniques"
 GLOBAL_ADMIN = "entra_role:Global Administrator"
 AZURE_ROOT = "azure_scope:/ (User Access Administrator)"
+# the role / permission covers every application in the tenant, not only those in this Terraform
+TENANT_APPS = "entra:any application in the tenant (outside this Terraform)"
 
 type Graph = nx.MultiDiGraph[str]  # lazy: MultiDiGraph is generic only in the type stubs
 Match = Iterator[tuple[str, list[PathStep]]]  # (target, steps)
@@ -81,7 +83,7 @@ def m_role_assignment_write(g: Graph) -> Match:
 
 def m_app_admin(g: Graph) -> Match:
     for u, v, d in _entra_role("Application Administrator", "Cloud Application Administrator")(g):
-        for sp in _app_service_principals(g):
+        for sp in [*_app_service_principals(g), TENANT_APPS]:
             if sp != u:
                 yield sp, [_step(u, v, "HAS_ROLE", d.get("role"))]
 
@@ -108,7 +110,7 @@ def m_graph_app_role_assignment(g: Graph) -> Match:
 
 def m_graph_application_rw(g: Graph) -> Match:
     for u, v, d in _graph_permission("Application.ReadWrite.All")(g):
-        for sp in _app_service_principals(g):
+        for sp in [*_app_service_principals(g), TENANT_APPS]:
             if sp != u:
                 yield sp, [_step(u, v, "HAS_ROLE", d.get("role"))]
 

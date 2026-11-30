@@ -252,3 +252,19 @@ def attach_findings(g: nx.MultiDiGraph[str], findings: list[Finding]) -> list[Fi
         else:
             unattached.append(f)
     return unattached
+
+
+def role_warnings(inv: Inventory) -> list[str]:
+    """Azure RBAC roles neither defined in this Terraform nor in BUILTIN_ROLES: their
+    capabilities are ignored, so the scan says so instead of staying silent."""
+    by_address = {r.address: r for r in inv.resources}
+    return [
+        f"unknown Azure role '{a.role}' ({a.address}): its permissions are not evaluated"
+        for a in inv.role_assignments
+        if a.kind is AssignmentKind.AZURE_RBAC
+        and a.principal is not None
+        and a.scope is not None
+        and a.role is not None
+        and a.role not in by_address
+        and a.role.lower() not in BUILTIN_ROLES
+    ]
