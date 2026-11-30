@@ -63,3 +63,8 @@ files = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--cov=cloudthreat --cov-report=term-missing"
+
+[tool.coverage.run]
+# sys.monitoring tracer (Python >= 3.12): the default one makes importing pySigma's
+# large table schemas take about a minute under coverage
+core = "sysmon"

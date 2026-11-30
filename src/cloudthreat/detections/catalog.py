@@ -1,0 +1,103 @@
+"""What each escalation rule leaves in Azure Monitor logs when it is used: table, field, values.
+
+Every value is sourced (pages read 2026-11-30). Control-plane operations land in AzureActivity
+under the action name; Entra changes land in AuditLogs under an activity name; Key Vault secret
+reads land in AzureDiagnostics only once a diagnostic setting routes them there.
+"""
+
+from dataclasses import dataclass
+
+from cloudthreat.graph.build import CAPABILITIES
+
+MS = "https://learn.microsoft.com"
+ACTIVITY = f"{MS}/azure/azure-monitor/reference/tables/azureactivity"
+ACTIVITY_SCHEMA = f"{MS}/azure/azure-monitor/essentials/activity-log-schema"
+ENTRA_AUDIT = f"{MS}/entra/identity/monitoring-health/reference-audit-activities"
+ELEVATE = f"{MS}/azure/role-based-access-control/elevate-access-global-admin"
+KEY_VAULT = f"{MS}/azure/key-vault/general/logging"
+KEY_VAULT_MONITOR = f"{MS}/azure/key-vault/general/monitor-key-vault"
+
+# Sigma logsource service -> Log Analytics table (conversion target of pySigma)
+TABLES = {"activitylogs": "AzureActivity", "auditlogs": "AuditLogs", "keyvault": "AzureDiagnostics"}
+OPERATION_FIELD = {
+    "AzureActivity": "OperationNameValue",
+    "AuditLogs": "OperationName",
+    "AzureDiagnostics": "OperationName",
+}
+
+
+@dataclass(frozen=True)
+class LogSpec:
+    service: str  # Sigma logsource service, key of TABLES
+    operations: tuple[str, ...]  # values of OPERATION_FIELD[table]; any one matches
+    sources: tuple[str, ...]
+    extra: tuple[tuple[str, str], ...] = ()  # more field == value conditions
+    note: str = ""  # what must be true for the log to exist
+
+    @property
+    def table(self) -> str:
+        return TABLES[self.service]
+
+
+def _actions(kind: str) -> tuple[str, ...]:
+    """Control-plane actions that grant CAN_EXECUTE_CODE on a resource kind (build.py)."""
+    return tuple(
+        a
+        for edge, k, acts in CAPABILITIES
+        if edge == "CAN_EXECUTE_CODE" and k == kind
+        for a in acts
+    )
+
+
+_SUCCEEDED = (
+    ("ActivityStatusValue", "Succeeded"),
+)  # values: Started, Succeeded, Failed (ACTIVITY)
+_SECRET = (
+    "Update application - Certificates and secrets management",
+    "Add service principal credentials",
+)
+_ROLE_MEMBER = ("Add member to role", "Add eligible member to role")
+_SECRET_GET = LogSpec(
+    "keyvault",
+    ("SecretGet",),
+    (KEY_VAULT, KEY_VAULT_MONITOR),
+    (("ResourceProvider", "MICROSOFT.KEYVAULT"),),
+    "Key Vault diagnostic setting routing AuditEvent logs to Log Analytics (AzureDiagnostics)",
+)
+
+SPECS: dict[str, LogSpec] = {
+    "R10": LogSpec(
+        "activitylogs",
+        ("Microsoft.Authorization/roleAssignments/write",),
+        (ACTIVITY, ACTIVITY_SCHEMA),
+        _SUCCEEDED,
+    ),
+    "R11": LogSpec("auditlogs", _SECRET, (ENTRA_AUDIT,)),
+    "R12": LogSpec("auditlogs", _ROLE_MEMBER, (ENTRA_AUDIT,)),
+    "R13": LogSpec(
+        "auditlogs",
+        ("User has elevated their access to User Access Administrator for their Azure Resources",),
+        (ELEVATE,),
+        note="Entra audit entry for elevate access is in preview (Azure RBAC (Elevated Access))",
+    ),
+    "R14": LogSpec("auditlogs", _ROLE_MEMBER, (ENTRA_AUDIT,)),
+    "R15": LogSpec("auditlogs", ("Add app role assignment to service principal",), (ENTRA_AUDIT,)),
+    "R16": LogSpec("auditlogs", _SECRET, (ENTRA_AUDIT,)),
+    "R17": LogSpec("auditlogs", _SECRET, (ENTRA_AUDIT,)),
+    "R18": LogSpec("activitylogs", _actions("vm"), (ACTIVITY,), _SUCCEEDED),
+    "R19": LogSpec("activitylogs", _actions("app"), (ACTIVITY,), _SUCCEEDED),
+    "R20": _SECRET_GET,
+    # shortcut: blob reads (StorageBlobLogs) left out: the GetBlob operation name is not sourced yet
+    "R21": LogSpec(
+        "activitylogs",
+        (
+            "Microsoft.Storage/storageAccounts/listkeys/action",
+            "Microsoft.Storage/storageAccounts/listAccountSas/action",
+        ),
+        (ACTIVITY,),
+        _SUCCEEDED,
+    ),
+    "R22": _SECRET_GET,
+    "R23": LogSpec("activitylogs", _actions("automation"), (ACTIVITY,), _SUCCEEDED),
+    "R24": LogSpec("activitylogs", _actions("logic_app"), (ACTIVITY,), _SUCCEEDED),
+}

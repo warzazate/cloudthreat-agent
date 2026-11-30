@@ -10,6 +10,8 @@ import networkx as nx
 from cloudthreat import __version__
 from cloudthreat.agent.loop import DEFAULT_MODEL, cached, ollama_chat, run_agent
 from cloudthreat.agent.tools import Toolbox
+from cloudthreat.detections.catalog import SPECS
+from cloudthreat.detections.sigma import template, verify
 from cloudthreat.graph.build import attach_findings, build_graph, role_warnings
 from cloudthreat.parsers.terraform_hcl import parse_dir
 from cloudthreat.paths import find_chains, prioritize
@@ -52,6 +54,9 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="directory that was scanned (sarif: line numbers; run from the repository root)",
     )
+    sigma = sub.add_parser("sigma", help="Sigma rule per escalation rule (template, no LLM)")
+    sigma.add_argument("--rule", action="append", help="rule id, e.g. R10 (repeatable)")
+    sigma.add_argument("--kql", action="store_true", help="add the KQL conversion as a comment")
     return parser
 
 
@@ -103,6 +108,19 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(to_sarif(scan, args.source), indent=2))
         else:
             print(json.dumps(scan, indent=2))
+        return 0
+    if args.command == "sigma":
+        ids = args.rule or sorted(SPECS, key=lambda r: int(r[1:]))
+        if unknown := [r for r in ids if r not in SPECS]:
+            parser.error(f"unknown rule(s): {', '.join(unknown)}")
+        docs = []
+        for rule_id in ids:
+            text = template(rule_id)
+            if args.kql:
+                kql = verify(text, rule_id).kql or "conversion failed"
+                text += "".join(f"# {line}\n" for line in kql.splitlines())
+            docs.append(text)
+        print("---\n".join(docs), end="")
         return 0
     parser.print_help()
     return 0
