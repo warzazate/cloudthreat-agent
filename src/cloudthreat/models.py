@@ -49,3 +49,27 @@ class Inventory(BaseModel):
     identities: list[Identity]
     role_assignments: list[RoleAssignment]
     unresolved: list[str]  # "<address>.<attribute>: <expression>", never guessed
+
+
+class Severity(StrEnum):
+    CRITICAL = "critical"
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+    UNKNOWN = "unknown"  # e.g. Checkov without a Prisma Cloud API key reports no severity
+
+    @classmethod
+    def from_scanner(cls, value: str | None) -> "Severity":
+        try:
+            return cls((value or "").lower())
+        except ValueError:
+            return cls.UNKNOWN
+
+
+class Finding(BaseModel):
+    scanner: str  # checkov | trivy
+    rule_id: str  # e.g. CKV_AZURE_39, AZU-0052
+    severity: Severity
+    node_id: str  # Terraform address, same as the graph node
+    message: str
+    url: str | None = None

@@ -9,7 +9,7 @@ from typing import Any
 
 import networkx as nx
 
-from cloudthreat.models import AssignmentKind, Inventory, Resource, RoleAssignment
+from cloudthreat.models import AssignmentKind, Finding, Inventory, Resource, RoleAssignment
 from cloudthreat.parsers.terraform_hcl import find_refs
 
 INTERNET = "internet"
@@ -237,3 +237,15 @@ def build_graph(inv: Inventory) -> nx.MultiDiGraph[str]:
         if not r.data and _exposed(r, by_address):
             g.add_edge(INTERNET, r.address, key="EXPOSED_TO_INTERNET")
     return g
+
+
+def attach_findings(g: nx.MultiDiGraph[str], findings: list[Finding]) -> list[Finding]:
+    """Store each finding's rule ID on its node. Returns findings with no matching node
+    (e.g. resources inside modules, which the parser does not follow)."""
+    unattached = []
+    for f in findings:
+        if f.node_id in g:
+            g.nodes[f.node_id].setdefault("findings", []).append(f.rule_id)
+        else:
+            unattached.append(f)
+    return unattached
