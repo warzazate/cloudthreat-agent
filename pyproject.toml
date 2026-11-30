@@ -45,6 +45,7 @@ packages = ["src/cloudthreat"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = ["labs"]  # third-party vulnerable labs, not our code
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]

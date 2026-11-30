@@ -1,0 +1,12 @@
+[submodule "labs/terragoat"]
+	path = labs/terragoat
+	url = https://github.com/bridgecrewio/terragoat.git
+	shallow = true
+[submodule "labs/azuregoat"]
+	path = labs/azuregoat
+	url = https://github.com/ine-labs/AzureGoat.git
+	shallow = true
+[submodule "labs/xmgoat"]
+	path = labs/xmgoat
+	url = https://github.com/XMCyber/XMGoat.git
+	shallow = true
