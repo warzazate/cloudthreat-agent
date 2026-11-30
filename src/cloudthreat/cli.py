@@ -14,6 +14,8 @@ from cloudthreat.graph.build import attach_findings, build_graph, role_warnings
 from cloudthreat.parsers.terraform_hcl import parse_dir
 from cloudthreat.paths import find_chains, prioritize
 from cloudthreat.remediate import remediate, stride
+from cloudthreat.report.markdown import to_markdown
+from cloudthreat.report.sarif import to_sarif
 from cloudthreat.rules import find_paths
 from cloudthreat.scanners import run_scanners
 
@@ -41,6 +43,14 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path.home() / ".cache" / "cloudthreat" / "llm",
         help="replay identical LLM requests from this directory",
+    )
+    report = sub.add_parser("report", help="turn the JSON of `cloudthreat scan` into md or sarif")
+    report.add_argument("scan", type=Path, help="JSON written by cloudthreat scan")
+    report.add_argument("--format", choices=["md", "sarif", "json"], default="md")
+    report.add_argument(
+        "--source",
+        type=Path,
+        help="directory that was scanned (sarif: line numbers; run from the repository root)",
     )
     return parser
 
@@ -79,6 +89,20 @@ def main(argv: list[str] | None = None) -> int:
             chat = cached(ollama_chat(args.model), args.cache_dir, args.model)
             out["agent"] = run_agent(tb, chat, args.model, args.max_turns).model_dump(mode="json")
         print(json.dumps(out, indent=2))
+        return 0
+    if args.command == "report":
+        try:
+            scan = json.loads(args.scan.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            parser.error(f"cannot read scan JSON {args.scan}: {e}")
+        if args.format == "md":
+            print(to_markdown(scan), end="")
+        elif args.format == "sarif":
+            if args.source is None or not args.source.is_dir():
+                parser.error("--format sarif needs --source <scanned directory>")
+            print(json.dumps(to_sarif(scan, args.source), indent=2))
+        else:
+            print(json.dumps(scan, indent=2))
         return 0
     parser.print_help()
     return 0
