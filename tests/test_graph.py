@@ -3,7 +3,14 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
-from cloudthreat.graph.build import ENTRA, INTERNET, build_graph, role_warnings
+from cloudthreat.graph.build import (
+    BUILTIN_ROLES,
+    ENTRA,
+    INTERNET,
+    build_graph,
+    grants,
+    role_warnings,
+)
 from cloudthreat.models import AssignmentKind, Inventory, RoleAssignment
 from cloudthreat.parsers.terraform_hcl import parse_dir
 
@@ -91,13 +98,13 @@ def test_role_warnings_flags_unknown_builtin_roles() -> None:
         address="azurerm_role_assignment.backup",
         kind=AssignmentKind.AZURE_RBAC,
         principal="p",
-        role="Backup Contributor",
+        role="Not A Built-in Role",
         scope="s",
     )
     (w,) = role_warnings(
         Inventory(resources=[], identities=[], role_assignments=[unknown], unresolved=[])
     )
-    assert "Backup Contributor" in w and "azurerm_role_assignment.backup" in w
+    assert "Not A Built-in Role" in w and "azurerm_role_assignment.backup" in w
 
 
 def test_key_vault_secret_holding_a_credential(tmp_path: Path) -> None:
@@ -149,3 +156,19 @@ resource "azurerm_key_vault_secret" "name_only" {
         ("azurerm_key_vault.kv", "azuread_service_principal.a"),  # application password
         ("azurerm_key_vault.kv2", "azuread_service_principal.a"),  # SP password
     }  # a display name is not a credential
+
+
+def test_builtin_role_catalogue_from_microsoft_docs() -> None:
+    assert len(BUILTIN_ROLES) > 400  # full catalogue, not a hand-picked table
+    assert BUILTIN_ROLES["owner"] == (["*"], [])
+    contributor = BUILTIN_ROLES["contributor"]
+    assert not grants("Microsoft.Authorization/roleAssignments/write", *contributor)
+    assert grants(
+        "Microsoft.Authorization/roleAssignments/write",
+        *BUILTIN_ROLES["role based access control administrator"],
+    )
+    # data actions are kept: Key Vault Secrets User reads secret values
+    assert grants(
+        "Microsoft.KeyVault/vaults/secrets/getSecret/action",
+        *BUILTIN_ROLES["key vault secrets user"],
+    )

@@ -1,2 +1,16 @@
 cloudthreat-agent
 Copyright 2026 warzazate
+
+This product includes third-party data:
+
+Azure built-in role definitions
+  File:    src/cloudthreat/data/azure_builtin_roles.json
+  Source:  Microsoft Azure documentation, "Azure built-in roles"
+           https://github.com/MicrosoftDocs/azure-docs
+           (articles/role-based-access-control/built-in-roles/, commit recorded in the file)
+  Author:  Microsoft Corporation
+  License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+           https://creativecommons.org/licenses/by/4.0/
+  Changes: role names and permission lists (actions, notActions, dataActions,
+           notDataActions) extracted from the JSON blocks of the pages and
+           reformatted by scripts/update_builtin_roles.py; descriptions omitted.
