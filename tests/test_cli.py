@@ -21,10 +21,11 @@ def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     assert __version__ in capsys.readouterr().out
 
 
-def test_scan_prints_inventory_json(capsys: pytest.CaptureFixture[str]) -> None:
+def test_scan_prints_inventory_and_graph_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["scan", str(FIXTURE)]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert {"resources", "identities", "role_assignments", "unresolved"} <= out.keys()
+    assert {"resources", "identities", "role_assignments", "unresolved"} <= out["inventory"].keys()
+    assert {"nodes", "edges"} <= out["graph"].keys()
 
 
 def test_scan_rejects_missing_directory(tmp_path: Path) -> None:

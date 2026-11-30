@@ -1,4 +1,4 @@
-# Hand-written fixture: one example of each case the parser must handle.
+# Hand-written fixture: one example of each case the parser and the graph must handle.
 
 variable "principal" {
   type = string
@@ -11,9 +11,14 @@ resource "azuread_user" "alice" {
   display_name        = "Alice"
 }
 
+# alice owns the application; the service principal is the identity the application signs in as
+resource "azuread_application" "app" {
+  display_name = "app"
+  owners       = [azuread_user.alice.object_id]
+}
+
 resource "azuread_service_principal" "app" {
-  client_id = "00000000-0000-0000-0000-000000000000"
-  owners    = [azuread_user.alice.object_id]
+  client_id = azuread_application.app.client_id
 }
 
 resource "azurerm_user_assigned_identity" "uai" {
@@ -32,6 +37,21 @@ resource "azurerm_linux_virtual_machine" "vm" {
 
 resource "azurerm_key_vault" "kv" {
   name = "kv"
+  network_acls {
+    default_action = "Deny"
+    bypass         = "AzureServices"
+  }
+}
+
+# access policy: the service principal can read secrets
+resource "azurerm_key_vault_access_policy" "app" {
+  key_vault_id       = azurerm_key_vault.kv.id
+  object_id          = azuread_service_principal.app.object_id
+  secret_permissions = ["Get", "List"]
+}
+
+resource "azurerm_linux_function_app" "func" {
+  name = "func"
 }
 
 resource "azurerm_role_definition" "reader" {
@@ -42,14 +62,14 @@ resource "azurerm_role_definition" "reader" {
   }
 }
 
-# principal = user-assigned identity, role = custom definition (via split())
+# principal = user-assigned identity, role = custom definition (via split()); read-only on the vault
 resource "azurerm_role_assignment" "uai_kv" {
   scope              = azurerm_key_vault.kv.id
   role_definition_id = split("|", azurerm_role_definition.reader.id)[0]
   principal_id       = azurerm_user_assigned_identity.uai.principal_id
 }
 
-# principal = system-assigned identity of the VM, built-in role by name
+# principal = system-assigned identity of the VM, built-in role by name, whole subscription
 resource "azurerm_role_assignment" "vm_sub" {
   scope                = data.azurerm_subscription.current.id
   role_definition_name = "Contributor"

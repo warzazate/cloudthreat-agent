@@ -67,7 +67,7 @@ def _clean(value: Any) -> Any:
     return value
 
 
-def _refs(value: Any) -> list[str]:
+def find_refs(value: Any) -> list[str]:
     """Addresses referenced by expressions (${...}) anywhere inside value; ordered, unique."""
     if isinstance(value, str):
         if "${" not in value:
@@ -76,7 +76,7 @@ def _refs(value: Any) -> list[str]:
     if isinstance(value, dict):
         value = list(value.values())
     if isinstance(value, list):
-        return list(dict.fromkeys(a for v in value for a in _refs(v)))
+        return list(dict.fromkeys(a for v in value for a in find_refs(v)))
     return []
 
 
@@ -103,7 +103,7 @@ def parse_dir(path: Path) -> Inventory:
         address = ("data." if is_data else "") + f"{rtype}.{name}"
         refs: dict[str, list[str]] = {}
         for attr, val in body.items():
-            found = _refs(val)
+            found = find_refs(val)
             unresolved += [f"{address}.{attr}: {a}" for a in found if a not in addresses]
             if known := [a for a in found if a in addresses]:
                 refs[attr] = known

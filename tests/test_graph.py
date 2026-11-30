@@ -1,0 +1,84 @@
+from pathlib import Path
+
+import networkx as nx
+import pytest
+
+from cloudthreat.graph.build import ENTRA, INTERNET, build_graph
+from cloudthreat.parsers.terraform_hcl import parse_dir
+
+FIXTURE = Path(__file__).parent / "fixtures" / "basic"
+XMGOAT = Path(__file__).parents[1] / "labs" / "xmgoat" / "scenarios"
+
+
+@pytest.fixture(scope="module")
+def g() -> nx.MultiDiGraph:
+    return build_graph(parse_dir(FIXTURE))
+
+
+def edges(g: nx.MultiDiGraph, src: str, dst: str) -> set[str]:
+    return set(g.get_edge_data(src, dst, default={}))
+
+
+def test_runs_as_managed_identities(g: nx.MultiDiGraph) -> None:
+    vm = "azurerm_linux_virtual_machine.vm"
+    assert "RUNS_AS" in edges(g, vm, f"{vm}.identity")
+    assert "RUNS_AS" in edges(g, vm, "azurerm_user_assigned_identity.uai")
+
+
+def test_owns_and_application_runs_as_its_service_principal(g: nx.MultiDiGraph) -> None:
+    assert "OWNS" in edges(g, "azuread_user.alice", "azuread_application.app")
+    assert "RUNS_AS" in edges(g, "azuread_application.app", "azuread_service_principal.app")
+
+
+def test_has_role_keeps_readable_role_name(g: nx.MultiDiGraph) -> None:
+    data = g.get_edge_data(
+        "azurerm_user_assigned_identity.uai", "azurerm_key_vault.kv", key="HAS_ROLE"
+    )
+    assert data["role"] == "custom-reader"
+    entra = g.get_edge_data("azuread_service_principal.app", ENTRA, key="HAS_ROLE")
+    assert entra["role"] == "Application Administrator"
+
+
+def test_read_only_role_grants_no_capability(g: nx.MultiDiGraph) -> None:
+    assert edges(g, "azurerm_user_assigned_identity.uai", "azurerm_key_vault.kv") == {"HAS_ROLE"}
+
+
+def test_contributor_on_subscription_reaches_every_resource(g: nx.MultiDiGraph) -> None:
+    mi = "azurerm_linux_virtual_machine.vm.identity"
+    assert "CAN_EXECUTE_CODE" in edges(g, mi, "azurerm_linux_virtual_machine.vm")
+    assert "CAN_EXECUTE_CODE" in edges(g, mi, "azurerm_linux_function_app.func")
+    assert "CAN_READ_SECRET" in edges(g, mi, "azurerm_key_vault.kv")  # vaults/write
+    assert "CAN_READ_DATA" in edges(g, mi, "azurerm_storage_account.sa")  # listkeys
+
+
+def test_key_vault_access_policy(g: nx.MultiDiGraph) -> None:
+    assert "CAN_READ_SECRET" in edges(g, "azuread_service_principal.app", "azurerm_key_vault.kv")
+
+
+def test_exposure(g: nx.MultiDiGraph) -> None:
+    exposed = {v for _, v, k in g.out_edges(INTERNET, keys=True) if k == "EXPOSED_TO_INTERNET"}
+    assert "azurerm_linux_function_app.func" in exposed
+    assert "azurerm_storage_account.sa" in exposed
+    assert "azurerm_key_vault.kv" not in exposed  # network_acls default_action = Deny
+    assert "azurerm_linux_virtual_machine.vm" not in exposed  # no public IP
+
+
+def test_unresolved_assignment_adds_no_edge(g: nx.MultiDiGraph) -> None:
+    assert not any(
+        d.get("via") == "azurerm_role_assignment.from_var" for *_, d in g.edges(data=True)
+    )
+
+
+@pytest.mark.skipif(not XMGOAT.exists(), reason="labs submodules not checked out")
+def test_xmgoat_scenario_1_chain() -> None:
+    g = build_graph(parse_dir(XMGOAT / "scenario_1"))
+    # capability edges only: HAS_ROLE alone must not create a path
+    caps = nx.DiGraph((u, v) for u, v, k in g.edges(keys=True) if k != "HAS_ROLE")
+    path = nx.shortest_path(caps, "azuread_user.user", "azurerm_storage_account.main")
+    assert path == [
+        "azuread_user.user",  # OWNS the service principal directly
+        "azuread_service_principal.scenario1SPN",
+        "azurerm_linux_virtual_machine.main",
+        "azurerm_user_assigned_identity.uai",
+        "azurerm_storage_account.main",
+    ]
