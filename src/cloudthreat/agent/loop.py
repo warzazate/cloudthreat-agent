@@ -19,7 +19,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from cloudthreat.agent.tools import Toolbox
+from cloudthreat.agent.tools import Hop, Toolbox, VerifyArgs
 from cloudthreat.models import AttackChain
 from cloudthreat.paths import find_chains
 from cloudthreat.rules import AZURE_ROOT, GLOBAL_ADMIN, find_paths
@@ -203,7 +203,12 @@ def run_agent(
                         "content": text[:MAX_TOOL_RESULT],
                     }
                 )
-        hypotheses = _final(chat, messages)
+        hypotheses = []
+        for h in _final(chat, messages):  # a hypothesis the rules prove is a verified path
+            check = tb.verify_path(
+                VerifyArgs(hops=[Hop(src=x.src, dst=x.dst, rule_id=None) for x in h.hops])
+            )
+            (verified.append(check) if check["verified"] else hypotheses.append(h))
     except Exception as e:  # the LLM backend failed: keep what was verified so far
         stopped, error, hypotheses = "error", f"{type(e).__name__}: {e}", []
     new = sum(1 for v in verified if _is_new(v["hops"], rule_paths))

@@ -281,10 +281,15 @@ class Toolbox:
                 )
             elif not matches:
                 reason = "no sourced rule produces this link"
-                if hop.rule_id and any(
-                    lk.entry == hop.src and lk.target == hop.dst for lk in self.links
-                ):
-                    reason = f"link exists, but not through {hop.rule_id}"
+                other = sorted(
+                    {
+                        lk.rule_id
+                        for lk in self.links
+                        if lk.entry == hop.src and lk.target == hop.dst
+                    }
+                )
+                if hop.rule_id and other:
+                    reason = f"link exists through {', '.join(other)}, not {hop.rule_id}"
             else:
                 reason = None
             if reason is not None and first_failure is None:

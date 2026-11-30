@@ -95,3 +95,12 @@ def test_cache_replays_identical_requests(tmp_path: Path) -> None:
     msgs = [{"role": "user", "content": "hi"}]
     assert chat(msgs, None, None) == chat(msgs, None, None) == {"content": "a", "tool_calls": []}
     assert len(llm.requests) == 1  # second call served from disk
+
+
+def test_hypothesis_the_rules_prove_becomes_a_verified_path(tb: Toolbox) -> None:
+    final = {"hypotheses": [{"hops": [{"src": ALICE, "dst": SP}], "reason": "no rule, I think"}]}
+    llm = ScriptedLLM(
+        [{"content": "", "tool_calls": []}, {"content": json.dumps(final), "tool_calls": []}]
+    )
+    r = run_agent(tb, llm)
+    assert r.hypotheses == [] and len(r.verified_paths) == 1

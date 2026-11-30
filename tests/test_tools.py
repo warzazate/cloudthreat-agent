@@ -122,7 +122,7 @@ def test_verify_path_rejects_invented_or_broken_paths(tb: Toolbox) -> None:
             ]
         },
     )
-    assert "not through R10" in wrong_rule["hops"][0]["reason"]
+    assert "through R17, not R10" in wrong_rule["hops"][0]["reason"]
     broken = tb.call(
         "verify_path",
         {
