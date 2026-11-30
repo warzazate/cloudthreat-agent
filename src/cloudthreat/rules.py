@@ -263,6 +263,19 @@ RULES: list[Rule] = [
         _exec_takeover("app"),
     ),
     Rule(
+        "R23",
+        "Runbook written in an Automation Account: takes over its managed identity",
+        ("T1078.004",),  # no ATT&CK technique for runbook execution (T1651 = commands in VMs)
+        (
+            f"{MS}/azure/role-based-access-control/permissions/management-and-governance",
+            f"{MS}/azure/automation/add-user-assigned-identity",
+            f"{BH}/az-automation-contributor",
+            "https://specterops.io/blog/2022/06/06/managed-identity-attack-paths-part-1-automation-accounts/",
+            f"{ATTACK}/T1078/004/",
+        ),
+        _exec_takeover("automation"),
+    ),
+    Rule(
         "R20",
         "Reads Key Vault secrets (credentials stored there)",
         ("T1555.006",),

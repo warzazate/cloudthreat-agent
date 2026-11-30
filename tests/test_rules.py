@@ -131,3 +131,11 @@ def test_r19_app_service_exec_takeover() -> None:
 def test_xmgoat_rules(scenario: int, rules: set[str]) -> None:
     g = build_graph(parse_dir(XMGOAT / f"scenario_{scenario}"))
     assert {p.rule_id for p in find_paths(g)} == rules
+
+
+def test_r23_automation_runbook_takeover() -> None:
+    g = nx.MultiDiGraph()
+    g.add_node("aa", type="azurerm_automation_account")
+    g.add_edge("vm_mi", "aa", key="CAN_EXECUTE_CODE")
+    g.add_edge("aa", "uai", key="RUNS_AS")
+    assert found(g, "R23") == {("vm_mi", "uai")}

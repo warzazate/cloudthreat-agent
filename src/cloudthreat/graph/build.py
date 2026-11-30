@@ -66,6 +66,14 @@ CAPABILITIES: list[tuple[str, str, list[str]]] = [
         ],
     ),
     (
+        "CAN_EXECUTE_CODE",
+        "automation",
+        [  # write a runbook = its code runs as the account's managed identity
+            "Microsoft.Automation/automationAccounts/runbooks/write",
+            "Microsoft.Automation/automationAccounts/runbooks/draft/write",
+        ],
+    ),
+    (
         "CAN_READ_SECRET",
         "key_vault",
         [
@@ -90,6 +98,8 @@ def resource_kind(rtype: str) -> str | None:
         return "vm"
     if "function_app" in rtype or "web_app" in rtype or rtype == "azurerm_app_service":
         return "app"
+    if rtype == "azurerm_automation_account":
+        return "automation"
     if rtype == "azurerm_key_vault":
         return "key_vault"
     if rtype == "azurerm_storage_account":
@@ -129,7 +139,7 @@ def grants(needed: str, actions: list[str], not_actions: list[str]) -> bool:
     )
 
 
-def _covered(scope: str, by_address: dict[str, Resource]) -> list[Resource]:
+def covered(scope: str, by_address: dict[str, Resource]) -> list[Resource]:
     """Resources inside a scope: subscription = all, resource group = its members, else itself."""
     s = by_address.get(scope)
     if s is not None and s.type == "azurerm_subscription":
@@ -245,7 +255,7 @@ def build_graph(inv: Inventory) -> nx.MultiDiGraph[str]:
         )
         if not rbac:
             continue  # Entra roles / Graph permissions are interpreted by rules.py
-        for res in _covered(a.scope, by_address):
+        for res in covered(a.scope, by_address):
             for edge, kind, needed in CAPABILITIES:
                 if resource_kind(res.type) == kind and any(
                     grants(n, actions, not_actions) for n in needed

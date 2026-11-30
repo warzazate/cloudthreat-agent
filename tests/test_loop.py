@@ -104,3 +104,36 @@ def test_hypothesis_the_rules_prove_becomes_a_verified_path(tb: Toolbox) -> None
     )
     r = run_agent(tb, llm)
     assert r.hypotheses == [] and len(r.verified_paths) == 1
+
+
+def test_leads_list_identities_no_rule_reaches(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        """
+data "azurerm_subscription" "sub" {}
+resource "azurerm_user_assigned_identity" "vm_id" {
+  name = "vm"
+}
+resource "azurerm_user_assigned_identity" "runbook_id" {
+  name = "rb"
+}
+resource "azurerm_logic_app_workflow" "aa" {
+  name = "aa"
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.runbook_id.id]
+  }
+}
+resource "azurerm_role_assignment" "vm_contrib" {
+  principal_id         = azurerm_user_assigned_identity.vm_id.principal_id
+  role_definition_name = "Contributor"
+  scope                = data.azurerm_subscription.sub.id
+}
+"""
+    )
+    tb = Toolbox.from_dir(tmp_path)
+    llm = ScriptedLLM([{"content": "", "tool_calls": []}])
+    run_agent(tb, llm)
+    user = llm.requests[0]["messages"][1]["content"]
+    lead = next(line for line in user.splitlines() if "azurerm_logic_app_workflow.aa" in line)
+    assert "runs as azurerm_user_assigned_identity.runbook_id" in lead
+    assert "azurerm_user_assigned_identity.vm_id (Contributor)" in lead

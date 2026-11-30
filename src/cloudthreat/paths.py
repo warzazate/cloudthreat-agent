@@ -71,8 +71,10 @@ def find_chains(g: Graph, links: list[AttackPath]) -> list[AttackChain]:
         if best is None or len(link.steps) < len(best["link"].steps):  # fewest graph steps
             esc.add_edge(u, v, link=link)
     chains = []
-    # shortcut: a cycle with no entry outside it yields no chain; add entries if this happens
-    entries = sorted(n for n in esc if esc.in_degree(n) == 0)
+    # entries: every node of a strongly connected component nothing outside reaches,
+    # so a cycle (e.g. VM <-> runbook identity) still yields chains
+    scc = nx.condensation(esc)
+    entries = sorted(n for c in scc if scc.in_degree(c) == 0 for n in scc.nodes[c]["members"])
     for entry in entries:
         for jewel in sorted(j for j in nx.descendants(esc, entry) if _is_jewel(g, j)):
             found = list(

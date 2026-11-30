@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 from cloudthreat.graph.build import build_graph
-from cloudthreat.models import Finding, Severity
+from cloudthreat.models import AttackPath, Finding, PathStep, Severity
 from cloudthreat.parsers.terraform_hcl import parse_dir
 from cloudthreat.paths import find_chains, prioritize
 from cloudthreat.rules import AZURE_ROOT, GLOBAL_ADMIN, find_paths
@@ -82,3 +82,18 @@ def test_xmgoat_ground_truth(scenario: str) -> None:
 
 def test_implied_links_need_a_reached_capability() -> None:
     assert find_chains(nx.MultiDiGraph(), []) == []
+
+
+def _link(u: str, v: str, rule: str) -> AttackPath:
+    step = PathStep(src=u, dst=v, edge="TEST")
+    return AttackPath(
+        rule_id=rule, title=rule, entry=u, target=v, steps=[step], techniques=[], sources=[]
+    )
+
+
+def test_cycle_without_outside_entry_still_yields_chains() -> None:
+    g = nx.MultiDiGraph()
+    g.add_node("sub", type="azurerm_storage_account")
+    links = [_link("vm", "uai", "R23"), _link("uai", "vm", "R18"), _link("uai", "sub", "R10")]
+    chains = find_chains(g, links)
+    assert {(c.entry, c.target) for c in chains} == {("vm", "sub"), ("uai", "sub")}
