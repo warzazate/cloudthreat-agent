@@ -36,3 +36,18 @@ def test_scan_rejects_missing_directory(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["scan", str(tmp_path / "nope")])
     assert exc.value.code == 2
+
+
+def test_scan_with_agent_uses_the_llm(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import cloudthreat.cli as cli
+
+    replies = iter(
+        [{"content": "", "tool_calls": []}, {"content": '{"hypotheses": []}', "tool_calls": []}]
+    )
+    monkeypatch.setattr(cli, "ollama_chat", lambda model: lambda m, t, f: next(replies))
+    args = ["scan", str(FIXTURE), "--skip-scanners", "--agent", "--cache-dir", str(tmp_path)]
+    assert main(args) == 0
+    agent = json.loads(capsys.readouterr().out)["agent"]
+    assert agent["stopped"] == "answer" and agent["model"] == "cloudthreat-llm"

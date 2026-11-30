@@ -8,6 +8,8 @@ from pathlib import Path
 import networkx as nx
 
 from cloudthreat import __version__
+from cloudthreat.agent.loop import DEFAULT_MODEL, cached, ollama_chat, run_agent
+from cloudthreat.agent.tools import Toolbox
 from cloudthreat.graph.build import attach_findings, build_graph, role_warnings
 from cloudthreat.parsers.terraform_hcl import parse_dir
 from cloudthreat.paths import find_chains, prioritize
@@ -28,6 +30,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scan.add_argument("path", type=Path, help="directory containing *.tf files")
     scan.add_argument("--skip-scanners", action="store_true", help="do not run Checkov and Trivy")
+    scan.add_argument(
+        "--agent", action="store_true", help="let the local LLM look for more paths (slow)"
+    )
+    scan.add_argument("--model", default=DEFAULT_MODEL, help="Ollama model for --agent")
+    scan.add_argument("--max-turns", type=int, default=12, help="agent turns at most")
+    scan.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=Path.home() / ".cache" / "cloudthreat" / "llm",
+        help="replay identical LLM requests from this directory",
+    )
     return parser
 
 
@@ -56,6 +69,10 @@ def main(argv: list[str] | None = None) -> int:
             "unattached_findings": len(unattached),
             "warnings": warnings,
         }
+        if args.agent:  # off by default: minutes on CPU, needs a local Ollama
+            tb = Toolbox(args.path, inv, graph, findings)
+            chat = cached(ollama_chat(args.model), args.cache_dir, args.model)
+            out["agent"] = run_agent(tb, chat, args.model, args.max_turns).model_dump(mode="json")
         print(json.dumps(out, indent=2))
         return 0
     parser.print_help()
