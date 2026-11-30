@@ -24,6 +24,7 @@ REF = re.compile(r"(?<![\w.-])(data\.)?([a-z][a-z0-9]*_[a-z0-9_]+)\.([A-Za-z_][\
 VAR = re.compile(r"(?<![\w.-])var\.([A-Za-z_][\w-]*)")
 MODULE_OUTPUT = re.compile(r"(?<![\w.-])module\.([A-Za-z_][\w-]*)\.([A-Za-z_][\w-]*)")
 MAX_MODULE_DEPTH = 10  # guards against module cycles
+BLOCK_START = re.compile(r'^\s*(?:resource|data)\s+"', re.M)
 # app_role_ids["RoleManagement.ReadWrite.Directory"]: the permission name is what matters
 APP_ROLE = re.compile(r'app_role_ids\["([^"]+)"\]')
 
@@ -98,10 +99,13 @@ class _Scope:
     children: dict[str, _Scope] = field(default_factory=dict)
 
 
-def _load(f: Path) -> dict[str, Any]:
+def _load(f: Path) -> tuple[dict[str, Any], int]:
+    """Parsed document, and the number of resource / data blocks the raw text declares."""
+    # python-hcl2 misses a heredoc end marker followed by spaces ("EOF ") and then swallows
+    # every block up to the next marker, silently (seen in AzureGoat main.tf): strip them.
+    text = "\n".join(line.rstrip() for line in f.read_text(encoding="utf-8").splitlines())
     try:
-        with f.open(encoding="utf-8") as fh:
-            return dict(hcl2.load(fh))
+        return dict(hcl2.loads(text + "\n")), len(BLOCK_START.findall(text))
     except Exception as e:
         raise ValueError(f"{f}: cannot parse HCL: {e}") from e
 
@@ -121,8 +125,16 @@ def _read(
     depth: int,
 ) -> None:
     for f in sorted(path.glob("*.tf")):
-        doc = _load(f)
+        doc, declared = _load(f)
         fname = f.relative_to(root).as_posix() if f.is_relative_to(root) else str(f)
+        parsed = sum(
+            len(named) for k in ("resource", "data") for b in doc.get(k, []) for named in b.values()
+        )
+        if parsed < declared:  # never lose blocks silently
+            unresolved.append(
+                f"parser: {fname}: {declared - parsed} resource/data block(s) "
+                "in the text were not parsed"
+            )
         for block_kind in ("resource", "data"):
             for block in doc.get(block_kind, []):
                 for rtype, named in block.items():

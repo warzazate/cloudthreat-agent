@@ -40,7 +40,8 @@ def main(argv: list[str] | None = None) -> int:
         inv = parse_dir(args.path)
         graph = build_graph(inv)
         findings, warnings = ([], []) if args.skip_scanners else run_scanners(args.path)
-        warnings = role_warnings(inv) + warnings
+        parser_warnings = [u for u in inv.unresolved if u.startswith("parser: ")]
+        warnings = parser_warnings + role_warnings(inv) + warnings
         unattached = attach_findings(graph, findings)
         for w in warnings:
             print(f"warning: {w}", file=sys.stderr)

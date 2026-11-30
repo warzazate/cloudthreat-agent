@@ -140,3 +140,45 @@ output "vault_id" {
     assert (reader.principal, reader.scope) == ("azuread_user.alice", kv)  # input var followed
     assert by_addr["azurerm_role_assignment.kv_admin"].scope == kv  # module output followed
     assert any(u.startswith("module.remote: remote module source") for u in inv.unresolved)
+
+
+def test_heredoc_end_marker_with_trailing_spaces(tmp_path: Path) -> None:
+    # AzureGoat main.tf: "EOF " made python-hcl2 swallow the following blocks silently
+    tf = "\n".join(
+        [
+            'resource "null_resource" "a" {',
+            '  provisioner "local-exec" {',
+            "    command = <<EOF",
+            "echo hi",
+            "EOF   ",
+            "  }",
+            "}",
+            'resource "azuread_user" "u" {',
+            '  user_principal_name = "u@example.onmicrosoft.com"',
+            "}",
+            'resource "null_resource" "b" {',
+            '  provisioner "local-exec" {',
+            "    command = <<EOF",
+            "echo bye",
+            "EOF",
+            "  }",
+            "}",
+        ]
+    )
+    (tmp_path / "main.tf").write_text(tf + "\n")
+    inv = parse_dir(tmp_path)
+    assert {r.address for r in inv.resources} == {
+        "null_resource.a",
+        "azuread_user.u",
+        "null_resource.b",
+    }
+    assert not [u for u in inv.unresolved if u.startswith("parser: ")]
+
+
+def test_lost_blocks_are_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import cloudthreat.parsers.terraform_hcl as mod
+
+    (tmp_path / "main.tf").write_text('resource "azuread_user" "u" {\n}\n')
+    monkeypatch.setattr(mod.hcl2, "loads", lambda text: {})  # a parser that drops everything
+    (warning,) = [u for u in parse_dir(tmp_path).unresolved if u.startswith("parser: ")]
+    assert "main.tf: 1 resource/data block(s)" in warning
