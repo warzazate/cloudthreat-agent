@@ -137,3 +137,46 @@ resource "azurerm_role_assignment" "vm_contrib" {
     lead = next(line for line in user.splitlines() if "azurerm_logic_app_workflow.aa" in line)
     assert "runs as azurerm_user_assigned_identity.runbook_id" in lead
     assert "azurerm_user_assigned_identity.vm_id (Contributor)" in lead
+
+
+def test_empty_object_is_invalid_and_asked_again(tb: Toolbox) -> None:
+    ok = {"hypotheses": [{"hops": [{"src": ALICE, "dst": KV}], "reason": "r"}]}
+    llm = ScriptedLLM(
+        [
+            {"content": "", "tool_calls": []},
+            {"content": "{}", "tool_calls": []},
+            {"content": json.dumps(ok), "tool_calls": []},
+        ]
+    )
+    r = run_agent(tb, llm)
+    assert r.final == "ok" and len(r.hypotheses) == 1
+    assert "not valid JSON" in llm.requests[-1]["messages"][-1]["content"]
+
+
+def test_final_status_empty_and_invalid(tb: Toolbox) -> None:
+    empty = run_agent(
+        tb,
+        ScriptedLLM(
+            [{"content": "", "tool_calls": []}, {"content": '{"hypotheses": []}', "tool_calls": []}]
+        ),
+    )
+    assert empty.final == "empty"
+    bad = run_agent(
+        tb,
+        ScriptedLLM(
+            [{"content": "", "tool_calls": []}] + [{"content": "{}", "tool_calls": []}] * 2
+        ),
+    )
+    assert bad.final == "invalid" and bad.hypotheses == []
+
+
+def test_tool_call_written_as_text_is_nudged_once(tb: Toolbox) -> None:
+    text_call = {"content": 'verify_path(hops=[{"src": "a"}])', "tool_calls": []}
+    llm = ScriptedLLM([text_call, text_call])
+    r = run_agent(tb, llm)
+    nudges = [
+        m
+        for m in llm.requests[1]["messages"]
+        if m["role"] == "user" and "call the tool" in m["content"]
+    ]
+    assert len(nudges) == 1 and r.stopped == "answer"

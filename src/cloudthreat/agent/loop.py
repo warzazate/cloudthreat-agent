@@ -51,6 +51,9 @@ FINAL = """Exploration is over. List the paths you believe exist but could not v
 the Terraform is unresolved, or no rule covers one hop (for example code execution on a
 resource that runs as a managed identity). Give node IDs copied from tool results and one
 short reason each. Return an empty list if there are none."""
+# v2 (filled example, "must be in the list") made qwen3:4b answer [] everywhere: 0/5 vs 1/5
+RETRY = "Your answer was not valid JSON of the expected shape. Answer again, JSON only."
+NUDGE = "Do not write tool calls as text: call the tool, or stop if you are done."
 
 
 class HypothesisHop(BaseModel):
@@ -68,7 +71,7 @@ class Hypothesis(ProposedHypothesis):
 
 
 class FinalAnswer(BaseModel):
-    hypotheses: list[ProposedHypothesis] = Field(default_factory=list, max_length=20)
+    hypotheses: list[ProposedHypothesis] = Field(max_length=20)  # required: {} is invalid
 
 
 class ToolCallLog(BaseModel):
@@ -83,6 +86,7 @@ class AgentReport(BaseModel):
     turns: int
     seconds: float
     stopped: str  # answer | max_turns | error
+    final: str = "none"  # ok | empty | invalid: what the final structured answer gave
     verified_paths: list[dict[str, Any]]
     new_verified_paths: int  # verified paths whose hop sequence no rule chain already lists
     rejected: list[dict[str, Any]]
@@ -209,7 +213,7 @@ def run_agent(
     journal: list[ToolCallLog] = []
     verified: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
-    stopped, error, turn = "max_turns", None, 0
+    stopped, error, turn, final, nudged = "max_turns", None, 0, "none", False
     try:
         for turn in range(1, max_turns + 1):
             reply = chat(messages, tools, None)
@@ -222,6 +226,11 @@ def run_agent(
                 }
             )
             if not calls:
+                text = str(reply.get("content") or "")
+                if not nudged and any(f"{t['function']['name']}(" in text for t in tools):
+                    nudged = True  # small models sometimes write the call instead of making it
+                    messages.append({"role": "user", "content": NUDGE})
+                    continue
                 stopped = "answer"
                 break
             for c in calls:
@@ -241,7 +250,8 @@ def run_agent(
                     }
                 )
         hypotheses = []
-        for h in _final(chat, messages):  # a hypothesis the rules prove is a verified path
+        proposed, final = _final(chat, messages)
+        for h in proposed:  # a hypothesis the rules prove is a verified path
             check = tb.verify_path(
                 VerifyArgs(hops=[Hop(src=x.src, dst=x.dst, rule_id=None) for x in h.hops])
             )
@@ -254,6 +264,7 @@ def run_agent(
         turns=turn,
         seconds=round(time.monotonic() - start, 1),
         stopped=stopped,
+        final=final,
         verified_paths=verified,
         new_verified_paths=new,
         rejected=rejected,
@@ -263,12 +274,20 @@ def run_agent(
     )
 
 
-def _final(chat: ChatFn, messages: list[dict[str, Any]]) -> list[Hypothesis]:
-    reply = chat(
-        [*messages, {"role": "user", "content": FINAL}], None, FinalAnswer.model_json_schema()
-    )
-    try:
-        answer = FinalAnswer.model_validate_json(reply.get("content") or "{}")
-    except ValidationError:
-        return []  # malformed structured output: no hypothesis rather than a guessed one
-    return [Hypothesis(hops=h.hops, reason=h.reason) for h in answer.hypotheses]
+def _final(chat: ChatFn, messages: list[dict[str, Any]]) -> tuple[list[Hypothesis], str]:
+    """Structured final answer, asked again once if invalid; never a guessed hypothesis."""
+    asked = [*messages, {"role": "user", "content": FINAL}]
+    for _ in range(2):
+        reply = chat(asked, None, FinalAnswer.model_json_schema())
+        try:
+            answer = FinalAnswer.model_validate_json(reply.get("content") or "{}")
+        except ValidationError:
+            asked = [
+                *asked,
+                {"role": "assistant", "content": reply.get("content") or ""},
+                {"role": "user", "content": RETRY},
+            ]
+            continue
+        hyps = [Hypothesis(hops=h.hops, reason=h.reason) for h in answer.hypotheses]
+        return hyps, "ok" if hyps else "empty"
+    return [], "invalid"
