@@ -81,3 +81,10 @@ def test_not_condition_converts() -> None:
     v = verify(yaml.safe_dump(doc), "R24")
     assert v.ok, v.errors
     assert v.kql and 'not(Caller endswith "@ops.example")' in v.kql
+
+
+def test_draft_yaml_skips_the_reasoning() -> None:
+    from cloudthreat.detections.draft import _yaml
+
+    content = "<think>```yaml\ntitle: draft\n```</think>\n```yaml\ntitle: final\n```"
+    assert _yaml(content) == "title: final\n"

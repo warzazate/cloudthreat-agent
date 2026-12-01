@@ -19,11 +19,15 @@ def main() -> None:
     p.add_argument("--rule", action="append", help="rule id (repeatable); default: all")
     p.add_argument("--cache-dir", type=Path, default=Path.home() / ".cache" / "cloudthreat" / "llm")
     p.add_argument("--out", type=Path)
+    p.add_argument("--mode", choices=("guided", "blind"), help="one mode only; default: both")
     args = p.parse_args()
-    chat = cached(ollama_chat(args.model), args.cache_dir, args.model)
+    # cap: a reasoning model at temperature 0 can loop until the HTTP timeout
+    chat = cached(
+        ollama_chat(args.model, options={"num_predict": 4096}), args.cache_dir, args.model
+    )
     rows = []
     for rule_id in args.rule or sorted(SPECS, key=lambda r: int(r[1:])):
-        for guided in (True, False):
+        for guided in [m == "guided" for m in ((args.mode,) if args.mode else ("guided", "blind"))]:
             d = draft(rule_id, chat, guided)
             row = {
                 "rule": rule_id,

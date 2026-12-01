@@ -54,3 +54,12 @@ def test_check_query_covers_every_rule() -> None:
     for rid in adx.SPECS:
         assert f'Rule = "{rid}"' in q
     assert "set_intersect(Hits, negatives)" in q
+
+
+def test_accepted_drafts_are_rechecked_and_added() -> None:
+    _, positives, negatives = adx.events()
+    good = {"rule": "R10", "mode": "guided", "ok": True, "kql": "x", "text": adx.template("R10")}
+    forged = {"rule": "R11", "mode": "blind", "ok": True, "kql": "AuditLogs", "text": "not sigma"}
+    q = adx.check(positives, negatives, [good, forged])
+    assert 'Rule = "R10-guided"' in q
+    assert "R11-blind" not in q  # its text fails the verifier: the kql field is not trusted

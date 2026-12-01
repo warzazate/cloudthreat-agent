@@ -51,6 +51,7 @@ def _prompt(rule_id: str, guided: bool) -> str:
 
 
 def _yaml(content: str) -> str:
+    content = content.rsplit("</think>", 1)[-1]  # reasoning models: drafts in the thinking
     m = FENCE.search(content)
     return (m.group(1) if m else content).strip() + "\n"
 

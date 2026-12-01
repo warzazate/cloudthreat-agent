@@ -13,7 +13,10 @@ Limit: partly circular, events and rules come from the same Microsoft pages; it 
 runs on the real column names and types and separates positives from near negatives, not that a
 real tenant emits these values.
 
-Usage: python scripts/adx_s10.py --sentinel DIR --out DIR
+--drafts FILE (measure_sigma.py --out): accepted LLM drafts are checked too, as rows
+"<rule>-<mode>", against the same positives and negatives as the template.
+
+Usage: python scripts/adx_s10.py --sentinel DIR --out DIR [--drafts FILE]
   DIR holds <Table>-metadata.json and <Table>-base-event.json from Azure-Sentinel.
 """
 
@@ -107,14 +110,30 @@ def _quote(s: str) -> str:
     return json.dumps(s)  # a KQL string literal is JSON-compatible for these values
 
 
-def check(positives: dict[str, list[str]], negatives: list[str]) -> str:
-    want = ", ".join(f"{_quote(r)}, {_quote(m)}" for r, ms in positives.items() for m in ms)
-    parts = [f"(datatable(Rule:string, Want:string)[{want}] | extend Hit = '')"]
+def check(
+    positives: dict[str, list[str]],
+    negatives: list[str],
+    drafts: list[dict[str, Any]] | None = None,
+) -> str:
+    """drafts: rows of measure_sigma.py; only accepted ones (verifier ok, KQL) are run."""
+    queries = []
     for rid in SPECS:
         verdict = verify(template(rid), rid)
         if not (verdict.ok and verdict.kql):
             raise ValueError(f"{rid}: {verdict.errors}")
-        parts.append(f"({verdict.kql}\n | project Rule = {_quote(rid)}, Want = '', Hit = {MARKER})")
+        queries.append((rid, rid, verdict.kql))
+    for d in drafts or []:
+        if d.get("ok") and d.get("rule") in SPECS:
+            # re-verify: the file is untrusted input, its kql field is not reused as is
+            verdict = verify(str(d.get("text") or ""), d["rule"])
+            if verdict.ok and verdict.kql:
+                queries.append((f"{d['rule']}-{d.get('mode', 'llm')}", d["rule"], verdict.kql))
+    want = ", ".join(
+        f"{_quote(name)}, {_quote(m)}" for name, rid, _ in queries for m in positives[rid]
+    )
+    parts = [f"(datatable(Rule:string, Want:string)[{want}] | extend Hit = '')"]
+    for name, _, kql in queries:
+        parts.append(f"({kql}\n | project Rule = {_quote(name)}, Want = '', Hit = {MARKER})")
     union = ",\n".join(parts)
     neg = ", ".join(_quote(n) for n in negatives)
     return (
@@ -135,11 +154,13 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--sentinel", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--drafts", type=Path, help="measure_sigma.py --out file")
     a = p.parse_args()
     evs, positives, negatives = events()
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "setup.kql").write_text(setup(a.sentinel, evs))
-    (a.out / "check.kql").write_text(check(positives, negatives))
+    drafts = json.loads(a.drafts.read_text()) if a.drafts else []
+    (a.out / "check.kql").write_text(check(positives, negatives, drafts))
     print(f"{len(evs)} events ({len(negatives)} negatives), {len(positives)} rules -> {a.out}")
 
 
