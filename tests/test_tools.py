@@ -174,3 +174,19 @@ def test_search_docs_and_citations(tmp_path: Path) -> None:
     assert operation_docs(tmp_path) == {
         "microsoft.app/containerApps/exec/action": "Connect to console of a container app"
     }
+
+
+def test_docsearch_ranks_paragraphs_about_the_resource(tmp_path: Path) -> None:
+    from cloudthreat.agent.docsearch import DocSearch
+
+    (tmp_path / "a.md").write_text(
+        "---\ntitle: x\n---\n"
+        "A batch pool is a set of nodes. Each node in the pool can run a script when it joins "
+        "the pool, and code there can request a token of the managed identity.\n\n"
+        "Redis caches keep data in memory and are unrelated to everything else in this file.\n\n"
+        "```\nbatch pool code that must be ignored because it is a code block\n```\n"
+    )
+    ds = DocSearch.from_dir(tmp_path)
+    assert len(ds.paragraphs) == 2
+    assert ds.about("azurerm_batch_pool", k=1)[0].startswith("A batch pool")
+    assert ds.search("nothing matches zzz") == []

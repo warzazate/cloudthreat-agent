@@ -10,6 +10,7 @@ import argparse
 import json
 from pathlib import Path
 
+from cloudthreat.agent.docsearch import DocSearch
 from cloudthreat.agent.loop import DEFAULT_MODEL, cached, ollama_chat
 from cloudthreat.agent.tools import operation_docs
 from cloudthreat.gaps import load, measure
@@ -28,13 +29,29 @@ def main() -> None:
     p.add_argument("--votes", type=int, default=1)
     p.add_argument("--temperature", type=float, default=0.0)
     p.add_argument("--judge", action="store_true", help="LLM judges enumerated candidates only")
+    p.add_argument("--examples", action="store_true", help="worked examples in the judge prompt")
+    p.add_argument("--think", action="store_true", help="let a thinking model reason first")
+    p.add_argument(
+        "--articles", type=Path, help="azure-docs articles dir: doc excerpts for --judge"
+    )
+    p.add_argument("--reason", action="store_true", help="free answer, op parsed after it")
     a = p.parse_args()
     docs = operation_docs(a.perms_docs) if a.perms_docs else None
+    search = DocSearch.from_dir(a.articles) if a.articles else None
     chat = None
     if a.agent and a.temperature > 0:  # no cache: the samples must differ
-        chat = ollama_chat(a.model, options={"temperature": a.temperature})
+        chat = ollama_chat(
+            a.model,
+            think=a.think,
+            # cap: a reasoning answer that loops would hit the HTTP timeout
+            options={"temperature": a.temperature, **({"num_predict": 4096} if a.reason else {})},
+        )
     elif a.agent:
-        chat = cached(ollama_chat(a.model), a.cache_dir, a.model)
+        chat = cached(
+            ollama_chat(a.model, think=a.think),
+            a.cache_dir,
+            f"{a.model}{'+think' if a.think else ''}",
+        )
     results = []
     for name, case in load(ROOT / "ground_truth" / "gaps.yaml").items():
         r = measure(
@@ -46,6 +63,9 @@ def main() -> None:
             a.samples,
             a.votes,
             a.judge,
+            a.examples,
+            search,
+            a.reason,
         )
         results.append(r)
         print(r.model_dump_json(), flush=True)

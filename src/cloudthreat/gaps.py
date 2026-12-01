@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from cloudthreat import rules
 from cloudthreat.agent.candidates import candidates, regex_judge
+from cloudthreat.agent.docsearch import DocSearch
 from cloudthreat.agent.loop import ChatFn, judge_candidates, run_agent
 from cloudthreat.agent.tools import Toolbox
 from cloudthreat.graph.build import build_graph
@@ -72,6 +73,9 @@ def measure(
     samples: int = 1,
     votes: int = 1,
     judge: bool = False,
+    examples: bool = False,
+    search: DocSearch | None = None,
+    reason: bool = False,
 ) -> CaseResult:
     """samples agent runs; a hypothesis is kept if at least `votes` runs propose it."""
     expected = case.get("expected") or []
@@ -103,7 +107,12 @@ def measure(
         if chat is None:
             return res
         if judge:  # the model only judges what the code enumerated, no exploration
-            kept = [[p, ident] for p, ident, _ in judge_candidates(tb, chat, samples, votes)]
+            kept = [
+                [p, ident]
+                for p, ident, _ in judge_candidates(
+                    tb, chat, samples, votes, examples, search, reason
+                )
+            ]
             return res.model_copy(
                 update={
                     "judge_right": sum(bool(_hops(h) & gaps) for h in kept),

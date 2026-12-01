@@ -322,3 +322,16 @@ def test_doc_oracle_rejects_ungranted_or_unpicked(tmp_path: Path) -> None:
     assert all(req["fmt"] is None or "hypotheses" in json.dumps(req["fmt"]) for req in llm.requests)
     none, _ = _aca(tmp_path, "Contributor", ["none"])
     assert none.hypotheses == [] and "no granted operation" in none.rejected[-1]["reason"]
+
+
+def test_named_op_reads_only_the_answer_line() -> None:
+    from cloudthreat.agent.loop import named_op
+
+    ops = ["Microsoft.App/containerApps/write", "Microsoft.App/containerApps/exec/action"]
+    ruled_out = "Microsoft.App/containerApps/write does not run code.\n"
+    assert named_op(ruled_out + "ANSWER: Microsoft.App/containerApps/exec/action", ops) == ops[1]
+    assert named_op(ruled_out + "ANSWER: none", ops) is None
+    assert named_op(ruled_out, ops) is None  # no answer line: nothing picked
+    assert named_op("ANSWER: `microsoft.app/containerapps/write`", ops) == ops[0]
+    assert named_op("ANSWER: Microsoft.App/containerApps/write/extra", ops) is None
+    assert named_op("**ANSWER:** `Microsoft.App/containerApps/write`", ops) == ops[0]  # markdown

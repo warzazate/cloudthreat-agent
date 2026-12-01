@@ -117,3 +117,21 @@ def test_llm_judge_votes_on_enumerated_candidates() -> None:
     assert (found.judge_right, found.judge_false) == (1, 0)
     lost = measure(ROOT / "benchmarks" / "gaps" / "batch_pool", case, chat, "f", docs, 3, 2, True)
     assert lost.judge_right == 0  # only one of three answers named an operation
+
+
+def test_judge_examples_come_from_covered_resources_only() -> None:
+    from cloudthreat.agent.loop import EXAMPLES
+
+    seen: list[str] = []
+    pool = "Microsoft.Batch/batchAccounts/pools/write"
+
+    def chat(messages: Any, tools: Any, fmt: Any) -> dict[str, Any]:
+        seen.append(messages[0]["content"])
+        return {"content": json.dumps({"operation": "none"}), "tool_calls": []}
+
+    docs = {pool: "Creates a new pool on a Batch account or updates an existing pool"}
+    case = CASES["batch_pool"]
+    measure(ROOT / "benchmarks" / "gaps" / "batch_pool", case, chat, "f", docs, 1, 1, True, True)
+    assert seen and seen[0].startswith(EXAMPLES)
+    benchmark_types = {"container", "batch", "factory", "automation", "servicebus", "eventhub"}
+    assert not any(t in EXAMPLES.lower() for t in benchmark_types)  # no test-case leakage
