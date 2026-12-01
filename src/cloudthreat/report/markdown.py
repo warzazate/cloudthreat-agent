@@ -121,6 +121,24 @@ def _agent(scan: dict[str, Any]) -> list[str]:
     return out
 
 
+def _judge(scan: dict[str, Any]) -> list[str]:
+    j = scan.get("judge")
+    if not j:
+        return []
+    out = [
+        "## LLM judge",
+        "",
+        f"Model {_code(j['model'])}. **Hypotheses: NOT verified.** Each comes with a Sigma rule "
+        "(in the JSON) to review and source before deploying.",
+        "",
+    ]
+    out += [
+        f"- {_code(h['principal'])} → {_code(h['identity'])} via {_code(h['operation'])}"
+        for h in j["hits"]
+    ] or ["No hit."]
+    return out + [""]
+
+
 def to_markdown(scan: dict[str, Any]) -> str:
     inv = scan["inventory"]
     on_path = sum(1 for f in scan.get("findings", []) if f.get("on_attack_path"))
@@ -135,7 +153,7 @@ def to_markdown(scan: dict[str, Any]) -> str:
         f"unresolved expressions: {len(inv['unresolved'])}",
         "",
     ]
-    out += _chains(scan) + _stride(scan) + _findings(scan) + _agent(scan)
+    out += _chains(scan) + _stride(scan) + _findings(scan) + _agent(scan) + _judge(scan)
     warnings = scan.get("warnings", [])
     if warnings:
         out += ["## Warnings", ""] + [f"- {_text(w)}" for w in warnings[:MAX_ITEMS]]

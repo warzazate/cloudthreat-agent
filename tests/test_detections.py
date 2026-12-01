@@ -3,7 +3,7 @@ import yaml
 
 from cloudthreat import cli
 from cloudthreat.detections.catalog import SPECS
-from cloudthreat.detections.sigma import template, verify
+from cloudthreat.detections.sigma import hypothesis_rule, template, verify
 from cloudthreat.graph.build import CAPABILITIES
 from cloudthreat.rules import RULES
 
@@ -88,3 +88,12 @@ def test_draft_yaml_skips_the_reasoning() -> None:
 
     content = "<think>```yaml\ntitle: draft\n```</think>\n```yaml\ntitle: final\n```"
     assert _yaml(content) == "title: final\n"
+
+
+def test_hypothesis_rule_watches_the_judged_operation() -> None:
+    op = "Microsoft.Batch/batchAccounts/pools/write"
+    text, kql = hypothesis_rule("azurerm_user_assigned_identity.dev", "id.pool", op)
+    doc = yaml.safe_load(text)
+    assert doc["detection"]["selection"]["OperationNameValue"] == [op]
+    assert "UNVERIFIED" in doc["description"]
+    assert kql.startswith("AzureActivity") and op in kql and "Succeeded" in kql

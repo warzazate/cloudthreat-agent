@@ -18,7 +18,7 @@ from sigma.pipelines.azuremonitor.azuremonitor import azure_monitor_pipeline
 from sigma.pipelines.azuremonitor.tables import AZURE_MONITOR_TABLES
 from sigma.rule import SigmaDetection, SigmaDetectionItem, SigmaRule
 
-from cloudthreat.detections.catalog import OPERATION_FIELD, SPECS, TABLES
+from cloudthreat.detections.catalog import ACTIVITY, OPERATION_FIELD, SPECS, TABLES
 from cloudthreat.graph.build import BUILTIN_ROLES
 from cloudthreat.rules import RULES
 
@@ -62,6 +62,38 @@ def template(rule_id: str) -> str:
         "level": "high",
     }
     return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
+
+
+def _kql(rule: SigmaRule, table: str) -> str:
+    pipeline = azure_monitor_pipeline(query_table=table)
+    backend = KustoBackend(pipeline)  # type: ignore[no-untyped-call]  # untyped upstream
+    return "\n".join(backend.convert(SigmaCollection([rule])))
+
+
+def hypothesis_rule(principal: str, identity: str, operation: str) -> tuple[str, str]:
+    """(Sigma YAML, KQL) watching the operation the LLM judge picked (scan --judge). Same shape
+    as template(), but an unverified hypothesis: no sourced rule backs it, a human must check
+    the operation and source it before deploying."""
+    # shortcut: assumes a control-plane operation (AzureActivity); a DataAction picked by the
+    # judge is not in the activity log, split the docs by table if that happens
+    doc: dict[str, Any] = {
+        "title": f"Hypothesis: {principal} acts as {identity}"[:256],
+        "id": str(uuid.uuid5(NAMESPACE, f"{principal}|{identity}|{operation}")),
+        "status": "experimental",
+        "description": f"UNVERIFIED LLM hypothesis: {principal} may act as {identity} through "
+        f"{operation}. Not a sourced rule: check the operation before deploying.",
+        "references": [ACTIVITY],
+        "author": "cloudthreat-agent (LLM judge)",
+        "logsource": {"product": "azure", "service": "activitylogs"},
+        "detection": {
+            "selection": {"OperationNameValue": [operation], "ActivityStatusValue": "Succeeded"},
+            "condition": "selection",
+        },
+        "falsepositives": ["Legitimate administration by the principal"],
+        "level": "medium",
+    }
+    text = yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
+    return text, _kql(SigmaRule.from_yaml(text), "AzureActivity")
 
 
 @dataclass
@@ -129,9 +161,7 @@ def verify(text: str, rule_id: str) -> Verdict:
     if bad:
         out.errors.append(f"malformed ATT&CK tags {sorted(bad)}")
     try:
-        pipeline = azure_monitor_pipeline(query_table=out.table)
-        backend = KustoBackend(pipeline)  # type: ignore[no-untyped-call]  # untyped upstream
-        out.kql = "\n".join(backend.convert(SigmaCollection([rule])))
+        out.kql = _kql(rule, out.table)
     except Exception as e:  # untrusted draft: any converter failure is a rejection, not a crash
         out.errors.append(f"pySigma conversion failed: {type(e).__name__}: {e}")
     out.ok = not out.errors

@@ -51,3 +51,24 @@ def test_scan_with_agent_uses_the_llm(
     assert main(args) == 0
     agent = json.loads(capsys.readouterr().out)["agent"]
     assert agent["stopped"] == "answer" and agent["model"] == "cloudthreat-llm"
+
+
+def test_scan_judge_needs_perms_docs() -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["scan", str(FIXTURE), "--skip-scanners", "--judge"])
+    assert exc.value.code == 2
+
+
+def test_scan_judge_adds_a_sigma_rule_per_hit(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import cloudthreat.cli as cli
+
+    op = "Microsoft.Batch/batchAccounts/pools/write"
+    monkeypatch.setattr(cli, "ollama_chat", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "judge_candidates", lambda *a, **k: [("dev", "pool_id", op)])
+    args = ["scan", str(FIXTURE), "--skip-scanners", "--judge", "--perms-docs", str(tmp_path)]
+    assert main(args) == 0
+    judge = json.loads(capsys.readouterr().out)["judge"]
+    (hit,) = judge["hits"]
+    assert hit["operation"] == op and op in hit["sigma"] and op in hit["kql"]

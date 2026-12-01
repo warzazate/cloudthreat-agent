@@ -8,10 +8,16 @@ from pathlib import Path
 import networkx as nx
 
 from cloudthreat import __version__
-from cloudthreat.agent.loop import DEFAULT_MODEL, cached, ollama_chat, run_agent
-from cloudthreat.agent.tools import Toolbox
+from cloudthreat.agent.loop import (
+    DEFAULT_MODEL,
+    cached,
+    judge_candidates,
+    ollama_chat,
+    run_agent,
+)
+from cloudthreat.agent.tools import Toolbox, operation_docs
 from cloudthreat.detections.catalog import SPECS
-from cloudthreat.detections.sigma import template, verify
+from cloudthreat.detections.sigma import hypothesis_rule, template, verify
 from cloudthreat.graph.build import attach_findings, build_graph, role_warnings
 from cloudthreat.parsers.terraform_hcl import parse_dir
 from cloudthreat.paths import find_chains, prioritize
@@ -38,7 +44,18 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--agent", action="store_true", help="let the local LLM look for more paths (slow)"
     )
-    scan.add_argument("--model", default=DEFAULT_MODEL, help="Ollama model for --agent")
+    scan.add_argument(
+        "--judge",
+        action="store_true",
+        help="the local LLM judges what the rules miss, a Sigma rule per hit (slow)",
+    )
+    scan.add_argument(
+        "--perms-docs",
+        type=Path,
+        help="azure-docs articles/role-based-access-control/permissions (needed by --judge)",
+    )
+    scan.add_argument("--reason", action="store_true", help="--judge: free reasoning answer")
+    scan.add_argument("--model", default=DEFAULT_MODEL, help="Ollama model for --agent/--judge")
     scan.add_argument("--max-turns", type=int, default=12, help="agent turns at most")
     scan.add_argument(
         "--cache-dir",
@@ -66,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "scan":
         if not args.path.is_dir():
             parser.error(f"not a directory: {args.path}")
+        if args.judge and (args.perms_docs is None or not args.perms_docs.is_dir()):
+            parser.error("--judge needs --perms-docs <azure-docs permissions directory>")
         inv = parse_dir(args.path)
         graph = build_graph(inv)
         findings, warnings = ([], []) if args.skip_scanners else run_scanners(args.path)
@@ -93,6 +112,25 @@ def main(argv: list[str] | None = None) -> int:
             tb = Toolbox(args.path, inv, graph, findings)
             chat = cached(ollama_chat(args.model), args.cache_dir, args.model)
             out["agent"] = run_agent(tb, chat, args.model, args.max_turns).model_dump(mode="json")
+        if args.judge:  # protocol of the gap benchmark (S9c): 5 answers, kept on 3 votes
+            tb = Toolbox(args.path, inv, graph, findings, operation_docs(args.perms_docs))
+            opts = {"temperature": 0.7, **({"num_predict": 4096} if args.reason else {})}
+            chat = ollama_chat(args.model, options=opts)
+            hits = judge_candidates(tb, chat, 5, 3, reason=args.reason)
+            out["judge"] = {
+                "model": args.model,
+                "status": "unverified hypotheses, never in SARIF",
+                "hits": [
+                    dict(
+                        zip(
+                            ("principal", "identity", "operation", "sigma", "kql"),
+                            (p, i, op, *hypothesis_rule(p, i, op)),
+                            strict=True,
+                        )
+                    )
+                    for p, i, op in hits
+                ],
+            }
         print(json.dumps(out, indent=2))
         return 0
     if args.command == "report":
