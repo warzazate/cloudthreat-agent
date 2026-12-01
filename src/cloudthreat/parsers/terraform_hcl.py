@@ -22,7 +22,13 @@ from cloudthreat.models import (
 # type.name or data.type.name. Types contain "_" (provider prefix): excludes var./local./module.
 REF = re.compile(r"(?<![\w.-])(data\.)?([a-z][a-z0-9]*_[a-z0-9_]+)\.([A-Za-z_][\w-]*)")
 VAR = re.compile(r"(?<![\w.-])var\.([A-Za-z_][\w-]*)")
-MODULE_OUTPUT = re.compile(r"(?<![\w.-])module\.([A-Za-z_][\w-]*)\.([A-Za-z_][\w-]*)")
+# module.m.x or module.m[0].x (module with count / for_each)
+MODULE_OUTPUT = re.compile(
+    r"(?<![\w.-])module\.([A-Za-z_][\w-]*)(?:\[[^\]]*\])?\.([A-Za-z_][\w-]*)"
+)
+# local.x, and local.x.attr (attr matters when local.x is a whole module object)
+LOCAL = re.compile(r"(?<![\w.-])local\.([A-Za-z_][\w-]*)(?:\.([A-Za-z_][\w-]*))?")
+WHOLE_MODULE = re.compile(r"\$\{module\.([A-Za-z_][\w-]*)(?:\[[^\]]*\])?\}")
 MAX_MODULE_DEPTH = 10  # guards against module cycles
 BLOCK_START = re.compile(r'^\s*(?:resource|data)\s+"', re.M)
 # app_role_ids["RoleManagement.ReadWrite.Directory"]: the permission name is what matters
@@ -34,7 +40,8 @@ TERNARY = re.compile(r"\$\{var\.([A-Za-z_][\w-]*) \? (\d+) : (\d+)\}")
 COMPARE = re.compile(r'\$\{var\.([A-Za-z_][\w-]*) (==|!=) "([^"]*)" \? (\d+) : (\d+)\}')
 # data.azurerm_client_config: its object_id is the principal running terraform (Microsoft:
 # "The object ID of the authenticated principal"); its other attributes are never a target
-CLIENT_CONFIG = re.compile(r"(^|\.)data\.azurerm_client_config\.[^.]+$")
+CLIENT_CONFIG = re.compile(r"(^|\.)data\.azure(rm|ad)_client_config\.[^.]+$")
+CLIENT_CONFIG_TYPES = ("azurerm_client_config", "azuread_client_config")
 
 IDENTITY_TYPES = {
     "azuread_user": IdentityKind.USER,
@@ -253,9 +260,58 @@ def _instances(scope: _Scope, rtype: str, body: dict[str, Any]) -> list[tuple[st
     return out
 
 
+COND = re.compile(r'var\.([A-Za-z_][\w-]*)(?: (==|!=) "([^"]*)")?')
+
+
+def _split_ternary(inner: str) -> tuple[str, str, str] | None:
+    """cond, then, else of a top-level `c ? a : b` (brackets, strings and nesting skipped)."""
+    depth, quoted, q, pending = 0, False, -1, 0
+    for i, ch in enumerate(inner):
+        if ch == '"' and inner[i - 1 : i] != "\\":
+            quoted = not quoted
+        if quoted:
+            continue
+        depth += ch in "([{"
+        depth -= ch in ")]}"
+        if depth or ch not in "?:":
+            continue
+        if ch == "?":
+            if q < 0:
+                q = i
+            else:
+                pending += 1
+        elif q >= 0:
+            if pending:
+                pending -= 1
+            else:
+                return inner[:q].strip(), inner[q + 1 : i].strip(), inner[i + 1 :].strip()
+    return None
+
+
+def _branch(text: str, scope: _Scope) -> str | None:
+    """The branch of a whole-expression ternary on a known variable, else None."""
+    if not (text.startswith("${") and text.endswith("}")):
+        return None
+    parts = _split_ternary(text[2:-1])
+    if parts is None or not (m := COND.fullmatch(parts[0])):
+        return None
+    val = scope.variables.get(m[1])
+    if m[2] is None:
+        if not isinstance(val, bool):
+            return None
+        cond = val
+    elif isinstance(val, str):
+        cond = (val == m[3]) == (m[2] == "==")
+    else:
+        return None
+    return "${" + (parts[1] if cond else parts[2]) + "}"
+
+
 def _scope_refs(value: Any, scope: _Scope, depth: int = 0) -> list[str]:
-    """Addresses referenced by value inside scope, following module inputs (var.x) and
-    outputs (module.m.x) when they are themselves references."""
+    """Addresses referenced by value inside scope, following locals (local.x), module inputs
+    (var.x) and outputs (module.m.x) when they are themselves references."""
+    if isinstance(value, str) and (chosen := _branch(value, scope)) is not None:
+        value = chosen  # only the branch the variables select
     found = [scope.prefix + a for a in find_refs(value)]
     text = str(value)
     if "${" in text and depth < MAX_MODULE_DEPTH:
@@ -263,6 +319,13 @@ def _scope_refs(value: Any, scope: _Scope, depth: int = 0) -> list[str]:
             for var in VAR.findall(text):
                 if var in scope.args:
                     found += _scope_refs(scope.args[var], scope.parent, depth + 1)
+        for name, attr in LOCAL.findall(text):
+            if name in scope.locals:
+                expr = scope.locals[name]
+                expr = _branch(expr, scope) or expr if isinstance(expr, str) else expr
+                if attr and isinstance(expr, str) and (m := WHOLE_MODULE.fullmatch(expr)):
+                    expr = f"${{module.{m[1]}.{attr}}}"  # local = module object: its output
+                found += _scope_refs(expr, scope, depth + 1)
         for mod, out in MODULE_OUTPUT.findall(text):
             child = scope.children.get(mod)
             if child is not None and out in child.outputs:
@@ -341,6 +404,9 @@ def _identities(resources: list[Resource]) -> list[Identity]:
         for r in resources
         if r.type in IDENTITY_TYPES
     }
+    for r in resources:  # whoever runs terraform: owner or principal in many templates
+        if r.data and r.type in CLIENT_CONFIG_TYPES:
+            identities[r.address] = Identity(address=r.address, kind=IdentityKind.DEPLOYER)
     for r in resources:
         if r.type in AKS_TYPES:
             # runCommand reaches the nodes' kubelet identity, not the control-plane `identity`

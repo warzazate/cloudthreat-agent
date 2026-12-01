@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 
 from cloudthreat.agent.tools import Toolbox
-from cloudthreat.graph.build import covered, grants
+from cloudthreat.graph.build import DATA, covered, grants
 
 # operation-name fragments that suggest code, a job or a request run by the resource itself
 # shortcut: name heuristics miss paths hidden in a generic */write (e.g. APIM policies), widen here
@@ -54,7 +54,12 @@ def granted(tb: Toolbox, src: str, res: str) -> list[str]:
     return [
         op
         for op in type_ops(tb, tb.by_address[res].type)
-        if any(grants(op, d.get("actions", []), d.get("not_actions", [])) for d in roles)
+        # the docs mix Actions and DataActions: either kind of grant counts
+        if any(
+            grants(n, d.get("actions", []), d.get("not_actions", []))
+            for d in roles
+            for n in (op, DATA + op)
+        )
     ]
 
 

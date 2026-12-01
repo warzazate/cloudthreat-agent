@@ -97,3 +97,24 @@ def test_cycle_without_outside_entry_still_yields_chains() -> None:
     links = [_link("vm", "uai", "R23"), _link("uai", "vm", "R18"), _link("uai", "sub", "R10")]
     chains = find_chains(g, links)
     assert {(c.entry, c.target) for c in chains} == {("vm", "sub"), ("uai", "sub")}
+
+
+def test_group_member_and_owner_hold_the_group_roles(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        'data "azuread_client_config" "current" {}\n'
+        'resource "azuread_user" "u" {}\n'
+        'resource "azurerm_storage_account" "st" {}\n'
+        'resource "azuread_group" "g" {\n'
+        "  owners  = [data.azuread_client_config.current.object_id]\n"
+        "  members = [for x in [azuread_user.u] : x.object_id]\n"
+        "}\n"
+        'resource "azurerm_role_assignment" "r" {\n'
+        "  scope                = azurerm_storage_account.st.id\n"
+        '  role_definition_name = "Storage Blob Data Reader"\n'
+        "  principal_id         = azuread_group.g.object_id\n"
+        "}\n"
+    )
+    found = {(c.entry, c.target): [x.rule_id for x in c.links] for c in chains_of(tmp_path)}
+    jewel = "azurerm_storage_account.st"
+    assert found[("azuread_user.u", jewel)] == ["R28", "R21"]
+    assert found[("data.azuread_client_config.current", jewel)] == ["R28", "R21"]

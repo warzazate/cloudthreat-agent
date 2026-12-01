@@ -136,6 +136,14 @@ def m_owner(g: Graph) -> Match:
                 yield sp, [_step(u, v, "OWNS"), _step(v, sp, "RUNS_AS")]
 
 
+def m_group(g: Graph) -> Match:
+    for u, v, _ in _edges(g, "MEMBER_OF"):
+        yield v, [_step(u, v, "MEMBER_OF")]
+    for u, v, _ in _edges(g, "OWNS"):
+        if g.nodes[v].get("type") == "azuread_group":
+            yield v, [_step(u, v, "OWNS")]
+
+
 def _exec_takeover(kind: str) -> Callable[[Graph], Match]:
     def match(g: Graph) -> Match:
         for u, res, _ in _edges(g, "CAN_EXECUTE_CODE"):
@@ -237,6 +245,19 @@ RULES: list[Rule] = [
         m_owner,
     ),
     Rule(
+        "R28",
+        "Member or owner of a group: holds the group's roles (an owner adds itself)",
+        ("T1098", "T1078.004"),
+        (
+            f"{MS}/azure/role-based-access-control/overview",
+            f"{MS}/entra/fundamentals/how-to-manage-groups",
+            f"{BH}/az-member-of",
+            f"{BH}/az-add-members",
+            f"{ATTACK}/T1098/",
+        ),
+        m_group,
+    ),
+    Rule(
         "R18",
         "Code execution on a VM (Run Command / extension): takes over its managed identity",
         ("T1651", "T1078.004"),
@@ -327,6 +348,17 @@ RULES: list[Rule] = [
             f"{ATTACK}/T1552/005/",
         ),
         _exec_takeover("aks"),
+    ),
+    Rule(
+        "R29",
+        "API Management policy write: a policy gets tokens of the APIM managed identity",
+        ("T1528", "T1078.004"),
+        (
+            f"{MS}/azure/api-management/authentication-managed-identity-policy",
+            f"{MS}/azure/role-based-access-control/permissions/integration",
+            f"{ATTACK}/T1528/",
+        ),
+        _exec_takeover("apim"),
     ),
     Rule(
         "R20",

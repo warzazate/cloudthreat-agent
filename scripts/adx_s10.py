@@ -49,6 +49,7 @@ NEAR = {
         _RM_MEMBER
     ),
     "SecretGet": "SecretList",
+    "Add member to group": "Remove member from group",
 }
 STATUS = "ActivityStatusValue"
 

@@ -47,24 +47,30 @@ LLM, a few seconds). Results at commit time:
 | Measure | Count | Rate |
 |---|---|---|
 | XMGoat, expected chains found | 6/6 | 100 % |
-| XMGoat, other (entry, jewel) pairs found, not judged | 1 |  |
+| XMGoat, other (entry, jewel) pairs found, not judged | 4 |  |
 | XMGoat obfuscated, expected chains found | 6/6 | 100 % |
-| Unseen projects, expected pairs found (recall) | 2/2 | 100 % |
-| Unseen projects, found pairs expected (precision) | 2/2 | 100 % |
+| Unseen projects, expected pairs found (recall) | 7/12 | 58 % |
+| Unseen projects, found pairs expected (precision) | 7/7 | 100 % |
 | Gap benchmark, paths found by the rules | 3/8 | 38 % |
 | Gap benchmark, false hops | 0 |  |
-| Hops of found chains with a Sigma / KQL rule | 28/28 | 100 % |
+| Hops of found chains with a Sigma / KQL rule | 42/42 | 100 % |
 
 Read these numbers with their limits:
 
 - **XMGoat is not a blind test.** Its ground truth was written during development and the
   rules were built against it. The obfuscated copy (neutral resource names) only shows that
   the rules do not rely on names.
-- **Unseen projects: the honest score is the first run, 1/2 found and 1 false pair.** Three
-  public Azure-Samples projects, ground truth committed before the tool ever ran on them
-  (`ground_truth/unseen.yaml`). The run exposed three parser bugs, fixed right after; the
-  table shows the score after the fixes, which is no longer a blind measure. The projects are
-  small (2 expected pairs in all): this mostly tests precision.
+- **Unseen projects: the honest scores are the first runs.** Six public Azure-Samples
+  projects in two batches, ground truth committed before the tool ever ran on them
+  (`ground_truth/unseen.yaml`). Batch 1 (3 small projects): 1/2 found, 1 false pair. Batch 2
+  (3 larger projects): 3/10 found, 1 false pair. Each run exposed bugs, fixed right after;
+  the table shows the score after the fixes, which is no longer a blind measure.
+- **What the unseen projects still miss.** 2 pairs need a storage account inside a remote
+  registry module (use `--plan`). 3 pairs start from a principal that the tool shows only in
+  the middle of a longer chain (a group reached from its members, a service principal from
+  its owner): entries are the principals nothing else reaches.
+- **XMGoat "other" pairs** include the deployer's own Key Vault access policies: true, but
+  expected, since the deployer created the vault.
 - **The gap benchmark is built to fail.** Its cases are identity takeovers no rule covers;
   38 % is the share the rules still reach, the rest is what an optional LLM judge
   (`scan --judge`) is meant to find. No false hop.

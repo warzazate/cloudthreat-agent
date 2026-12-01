@@ -326,3 +326,46 @@ def test_deployer_principal_and_optional_principal(tmp_path: Path) -> None:
     assert got["azurerm_role_assignment.deployer"].principal == "data.azurerm_client_config.current"
     assert "azurerm_role_assignment.user" not in got  # count = 0: default principal_id is ""
     assert got["azurerm_role_assignment.by_id"].role is None  # client_config is not a role
+
+
+def test_ternary_on_known_variable_keeps_only_its_branch(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        'variable "existing" { default = "" }\n'
+        'data "azurerm_user_assigned_identity" "old" { name = "x" }\n'
+        'resource "azurerm_user_assigned_identity" "new" {}\n'
+        'resource "azurerm_storage_account" "st" {}\n'
+        "locals {\n"
+        '  pid = var.existing != "" ? (length(data.azurerm_user_assigned_identity.old.id) > 0'
+        " ? data.azurerm_user_assigned_identity.old.principal_id : null)"
+        " : azurerm_user_assigned_identity.new.principal_id\n"
+        "}\n"
+        'resource "azurerm_role_assignment" "r" {\n'
+        "  scope                = azurerm_storage_account.st.id\n"
+        '  role_definition_name = "Reader"\n'
+        "  principal_id         = local.pid\n"
+        "}\n"
+    )
+    (a,) = parse_dir(tmp_path).role_assignments
+    assert a.principal == "azurerm_user_assigned_identity.new"
+
+
+def test_local_module_object_attribute_is_the_module_output(tmp_path: Path) -> None:
+    mod = tmp_path / "m"
+    mod.mkdir()
+    (mod / "main.tf").write_text(
+        'resource "azurerm_storage_account" "st" {}\n'
+        'output "id" { value = azurerm_storage_account.st.id }\n'
+    )
+    (tmp_path / "main.tf").write_text(
+        'variable "existing" { default = "" }\n'
+        'module "m" {\n  count  = 1\n  source = "./m"\n}\n'
+        'resource "azurerm_user_assigned_identity" "u" {}\n'
+        'locals { st = var.existing != "" ? null : module.m[0] }\n'
+        'resource "azurerm_role_assignment" "r" {\n'
+        "  scope                = local.st.id\n"
+        '  role_definition_name = "Reader"\n'
+        "  principal_id         = azurerm_user_assigned_identity.u.principal_id\n"
+        "}\n"
+    )
+    (a,) = parse_dir(tmp_path).role_assignments
+    assert a.scope == "module.m.azurerm_storage_account.st"

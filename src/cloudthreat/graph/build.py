@@ -30,11 +30,16 @@ def _load_builtin_roles() -> tuple[dict[str, Permissions], dict[str, Permissions
     by_name: dict[str, Permissions] = {}
     by_id: dict[str, Permissions] = {}
     for name, r in roles.items():
-        perms = (r["actions"] + r["data_actions"], r["not_actions"] + r["not_data_actions"])
+        perms = (
+            r["actions"] + [DATA + a for a in r["data_actions"]],
+            r["not_actions"] + [DATA + a for a in r["not_data_actions"]],
+        )
         by_name[name.lower()] = by_id[r["id"].lower()] = perms
     return by_name, by_id
 
 
+# prefix of a DataAction (data plane) in role permissions and in needed operations
+DATA = "data:"
 BUILTIN_ROLES, BUILTIN_ROLES_BY_ID = _load_builtin_roles()
 
 
@@ -100,10 +105,18 @@ CAPABILITIES: list[tuple[str, str, list[str]]] = [
         ["Microsoft.ContainerService/managedClusters/runCommand/action"],
     ),
     (
+        "CAN_EXECUTE_CODE",
+        "apim",
+        [  # a policy with authentication-managed-identity gets a token of the APIM identity
+            "Microsoft.ApiManagement/service/policies/write",
+            "Microsoft.ApiManagement/service/apis/policies/write",
+        ],
+    ),
+    (
         "CAN_READ_SECRET",
         "key_vault",
         [
-            "Microsoft.KeyVault/vaults/secrets/getSecret/action",
+            "data:Microsoft.KeyVault/vaults/secrets/getSecret/action",
             "Microsoft.KeyVault/vaults/write",  # can add itself an access policy
         ],
     ),
@@ -111,7 +124,7 @@ CAPABILITIES: list[tuple[str, str, list[str]]] = [
         "CAN_READ_DATA",
         "storage",
         [
-            "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
+            "data:Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
             "Microsoft.Storage/storageAccounts/listkeys/action",
             "Microsoft.Storage/storageAccounts/listAccountSas/action",
         ],
@@ -139,6 +152,8 @@ def resource_kind(rtype: str) -> str | None:
         return "aks"
     if rtype == "azurerm_automation_account":
         return "automation"
+    if rtype == "azurerm_api_management":
+        return "apim"
     if rtype == "azurerm_logic_app_workflow":
         return "logic_app"
     if rtype == "azurerm_key_vault":
@@ -162,8 +177,8 @@ def _rbac_permissions(a: RoleAssignment, by_address: dict[str, Resource]) -> Per
     elif res is not None:  # custom role definition from this Terraform
         p = _first_block(res, "permissions")
         return (
-            list(p.get("actions", [])) + list(p.get("data_actions", [])),
-            list(p.get("not_actions", [])) + list(p.get("not_data_actions", [])),
+            list(p.get("actions", [])) + [DATA + a for a in p.get("data_actions", [])],
+            list(p.get("not_actions", [])) + [DATA + a for a in p.get("not_data_actions", [])],
         )
     return builtin_permissions(role)
 
@@ -173,11 +188,15 @@ def _role_permissions(a: RoleAssignment, by_address: dict[str, Resource]) -> Per
 
 
 def grants(needed: str, actions: list[str], not_actions: list[str]) -> bool:
-    """Azure action matching: case-insensitive, '*' wildcards, not_actions subtracted."""
-    n = needed.lower()
-    return any(fnmatchcase(n, g.lower()) for g in actions) and not any(
-        fnmatchcase(n, x.lower()) for x in not_actions
-    )
+    """Azure action matching: case-insensitive, '*' wildcards, not_actions subtracted.
+    DataActions carry the DATA prefix, in the role and in `needed`: Actions never grant a
+    DataAction (Reader's */read does not read blobs), as in Azure RBAC."""
+    n, data = needed.lower(), needed.startswith(DATA)
+
+    def match(patterns: list[str]) -> bool:
+        return any(fnmatchcase(n, g.lower()) for g in patterns if g.startswith(DATA) == data)
+
+    return match(actions) and not match(not_actions)
 
 
 def covered(scope: str, by_address: dict[str, Resource]) -> list[Resource]:
@@ -263,7 +282,20 @@ def build_graph(inv: Inventory) -> nx.MultiDiGraph[str]:
                 if app in by_address and by_address[app].type == "azuread_application":
                     g.add_edge(app, r.address, key="RUNS_AS")
 
-    # OWNS: owner of an application / service principal can add a credential to it
+    # MEMBER_OF: a group member holds the group's roles (members list or azuread_group_member)
+    for r in inv.resources:
+        if r.type == "azuread_group":
+            for m in r.refs.get("members", []):
+                if m in identities:
+                    g.add_edge(m, r.address, key="MEMBER_OF")
+        elif r.type == "azuread_group_member":
+            for grp in r.refs.get("group_object_id", []):
+                for m in r.refs.get("member_object_id", []):
+                    if m in identities:
+                        g.add_edge(m, grp, key="MEMBER_OF")
+
+    # OWNS: owner of an application / service principal can add a credential to it; owner of
+    # a group can add members, itself included
     for r in inv.resources:
         for owner in r.refs.get("owners", []):
             if owner in identities:

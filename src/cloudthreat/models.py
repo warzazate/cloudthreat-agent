@@ -12,6 +12,7 @@ class IdentityKind(StrEnum):
     SERVICE_PRINCIPAL = "service_principal"
     USER_ASSIGNED = "user_assigned_identity"
     SYSTEM_ASSIGNED = "system_assigned_identity"
+    DEPLOYER = "terraform_deployer"  # data.azurerm_client_config / data.azuread_client_config
 
 
 class AssignmentKind(StrEnum):

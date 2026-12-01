@@ -176,9 +176,9 @@ def test_builtin_role_catalogue_from_microsoft_docs() -> None:
         "Microsoft.Authorization/roleAssignments/write",
         *BUILTIN_ROLES["role based access control administrator"],
     )
-    # data actions are kept: Key Vault Secrets User reads secret values
+    # data actions are kept, prefixed: Key Vault Secrets User reads secret values
     assert grants(
-        "Microsoft.KeyVault/vaults/secrets/getSecret/action",
+        "data:Microsoft.KeyVault/vaults/secrets/getSecret/action",
         *BUILTIN_ROLES["key vault secrets user"],
     )
 
@@ -229,3 +229,15 @@ resource "azurerm_role_assignment" "unknown" {{
     (w,) = role_warnings(inv)  # the unknown role is reported, not silently ignored
     assert "azurerm_role_assignment.unknown" in w
     assert ("azuread_user.u", "azurerm_storage_account.sa", "CAN_READ_DATA") in g.edges(keys=True)
+
+
+def test_actions_never_grant_data_actions() -> None:
+    from cloudthreat.graph.build import DATA, builtin_permissions, grants
+
+    blob = "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"
+    reader = builtin_permissions("Reader")
+    owner = builtin_permissions("Storage Blob Data Owner")
+    assert reader and owner
+    assert not grants(DATA + blob, *reader)  # */read is an Action
+    assert grants(DATA + blob, *owner)
+    assert not grants("Microsoft.Storage/storageAccounts/listkeys/action", *reader)

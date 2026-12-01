@@ -13,7 +13,7 @@ spec.loader.exec_module(adx)
 
 def test_every_rule_has_positives_and_negatives_differ_from_them() -> None:
     evs, positives, negatives = adx.events()
-    assert len(positives) == 18
+    assert len(positives) == 20
     by_marker = {e["CorrelationId"]: e for e in evs}
     for neg in negatives:
         e = by_marker[neg]

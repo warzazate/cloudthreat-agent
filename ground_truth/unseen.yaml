@@ -103,3 +103,9 @@ projects:
 #   The post-fix score is no longer an unseen measure: new projects are needed for that.
 # Batch 2, first run, 2026-12-01, before any change: 3/10 expected pairs found, 4 pairs found,
 #   1 false pair (Microhack: TTYD group -> backups storage account).
+# Batch 2, after fixes (not blind): 5/10. Fixed: Actions no longer grant DataActions (Reader
+#   on a resource group read blobs: the false pair); group membership and ownership (R28);
+#   azuread_client_config = deployer; local.x, module.m[0].x and ternaries on known variables
+#   followed; APIM policy write takes over the APIM identity (R29). Still missed: 2 pairs in a
+#   remote AVM module (needs --plan), 3 pairs whose principal is an intermediate node of a
+#   found chain (entries are the principals nothing else reaches).

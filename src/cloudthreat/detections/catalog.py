@@ -103,4 +103,7 @@ SPECS: dict[str, LogSpec] = {
     "R25": LogSpec("activitylogs", _actions("vmss"), (ACTIVITY,), _SUCCEEDED),
     "R26": LogSpec("activitylogs", _actions("container_group"), (ACTIVITY,), _SUCCEEDED),
     "R27": LogSpec("activitylogs", _actions("aks"), (ACTIVITY,), _SUCCEEDED),
+    # an owner adding a member; membership granted in Terraform is not an attack event
+    "R29": LogSpec("activitylogs", _actions("apim"), (ACTIVITY,), _SUCCEEDED),
+    "R28": LogSpec("auditlogs", ("Add member to group",), (ENTRA_AUDIT,)),
 }
