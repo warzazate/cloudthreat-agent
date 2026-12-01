@@ -39,6 +39,38 @@ cloudthreat sigma --kql                               # Sigma rule + KQL per esc
 
 `scan --judge --perms-docs DIR` (off by default) lets a local LLM judge identity takeovers the rules miss, among candidates the code enumerates, with a Sigma rule per hit. Its output is an unverified hypothesis, never written to SARIF.
 
+## Benchmark
+
+Reproduce with `git submodule update --init && python scripts/benchmark.py` (deterministic, no
+LLM, a few seconds). Results at commit time:
+
+| Measure | Count | Rate |
+|---|---|---|
+| XMGoat, expected chains found | 6/6 | 100 % |
+| XMGoat, other (entry, jewel) pairs found, not judged | 1 |  |
+| XMGoat obfuscated, expected chains found | 6/6 | 100 % |
+| Unseen projects, expected pairs found (recall) | 2/2 | 100 % |
+| Unseen projects, found pairs expected (precision) | 2/2 | 100 % |
+| Gap benchmark, paths found by the rules | 3/8 | 38 % |
+| Gap benchmark, false hops | 0 |  |
+| Hops of found chains with a Sigma / KQL rule | 28/28 | 100 % |
+
+Read these numbers with their limits:
+
+- **XMGoat is not a blind test.** Its ground truth was written during development and the
+  rules were built against it. The obfuscated copy (neutral resource names) only shows that
+  the rules do not rely on names.
+- **Unseen projects: the honest score is the first run, 1/2 found and 1 false pair.** Three
+  public Azure-Samples projects, ground truth committed before the tool ever ran on them
+  (`ground_truth/unseen.yaml`). The run exposed three parser bugs, fixed right after; the
+  table shows the score after the fixes, which is no longer a blind measure. The projects are
+  small (2 expected pairs in all): this mostly tests precision.
+- **The gap benchmark is built to fail.** Its cases are identity takeovers no rule covers;
+  38 % is the share the rules still reach, the rest is what an optional LLM judge
+  (`scan --judge`) is meant to find. No false hop.
+- **Detection: 100 % by construction.** Every escalation rule has a Sigma template; the KQL is
+  validated on documented events only (see Limitations).
+
 ## Development
 
 Requires Python 3.12+.

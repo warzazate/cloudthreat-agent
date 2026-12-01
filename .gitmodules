@@ -14,3 +14,15 @@
 	path = labs/physical-ai-toolchain
 	url = https://github.com/microsoft/physical-ai-toolchain
 	shallow = true
+[submodule "labs/unseen/functions-quickstart-dotnet-azd-tf"]
+	path = labs/unseen/functions-quickstart-dotnet-azd-tf
+	url = https://github.com/Azure-Samples/functions-quickstart-dotnet-azd-tf.git
+	shallow = true
+[submodule "labs/unseen/ai-gateway-foundry-terraform"]
+	path = labs/unseen/ai-gateway-foundry-terraform
+	url = https://github.com/Azure-Samples/ai-gateway-foundry-terraform.git
+	shallow = true
+[submodule "labs/unseen/aks-openai-terraform"]
+	path = labs/unseen/aks-openai-terraform
+	url = https://github.com/Azure-Samples/aks-openai-terraform.git
+	shallow = true
