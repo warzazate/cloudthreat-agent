@@ -131,7 +131,7 @@ pytest
 
 Terraform does not describe the full runtime state of Entra ID (manual role assignments, group memberships, Conditional Access, PIM). Attack paths found from Terraform alone are therefore partial.
 
-18 of the 20 KQL detections pass on Azure Data Explorer (`scripts/adx_s10.py`; R28 and R29, added in v1.0, are not validated yet), but the test is partly circular: the events and the rules come from the same Microsoft documentation. It shows that the queries run on the real column names and separate an attack from close normal activity; it does not show that a real tenant emits these values.
+The 20 KQL detections pass on Azure Data Explorer (`scripts/adx_s10.py`), but the test is partly circular: the events and the rules come from the same Microsoft documentation. It shows that the queries run on the real column names and separate an attack from close normal activity; it does not show that a real tenant emits these values.
 
 With `--plan`, resources of remote modules carry the values the plan resolved but no references (a mocked plan has no `configuration`), so a link that goes through a module input is not found.
 
