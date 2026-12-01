@@ -1,0 +1,89 @@
+{
+ "format_version": "1.2",
+ "resource_changes": [
+  {
+   "address": "azurerm_role_assignment.app[\"ops\"]",
+   "mode": "managed",
+   "type": "azurerm_role_assignment",
+   "name": "app",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "condition": null,
+     "delegated_managed_identity_resource_id": null,
+     "description": null,
+     "role_definition_name": "Owner",
+     "scope": "/subscriptions/00000000-0000-0000-0000-000000000000",
+     "timeouts": null
+    },
+    "after_unknown": {
+     "condition_version": true,
+     "id": true,
+     "name": true,
+     "principal_id": true,
+     "principal_type": true,
+     "role_definition_id": true,
+     "skip_service_principal_aad_check": true
+    },
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "azurerm_user_assigned_identity.app",
+   "mode": "managed",
+   "type": "azurerm_user_assigned_identity",
+   "name": "app",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "isolation_scope": null,
+     "location": "westeurope",
+     "name": "id-app",
+     "resource_group_name": "rg-plan",
+     "tags": null,
+     "timeouts": null
+    },
+    "after_unknown": {
+     "client_id": true,
+     "id": true,
+     "principal_id": true,
+     "tenant_id": true
+    },
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "module.rbac.azurerm_role_assignment.this",
+   "mode": "managed",
+   "type": "azurerm_role_assignment",
+   "name": "this",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "condition": null,
+     "delegated_managed_identity_resource_id": null,
+     "description": null,
+     "principal_id": "11111111-1111-1111-1111-111111111111",
+     "role_definition_name": "User Access Administrator",
+     "scope": "/subscriptions/00000000-0000-0000-0000-000000000000",
+     "timeouts": null
+    },
+    "after_unknown": {
+     "condition_version": true,
+     "id": true,
+     "name": true,
+     "principal_type": true,
+     "role_definition_id": true,
+     "skip_service_principal_aad_check": true
+    },
+    "after_sensitive": {}
+   }
+  }
+ ]
+}

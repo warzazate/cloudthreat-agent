@@ -21,6 +21,8 @@ id_ed25519*
 *.tfplan
 plan.out
 plan.json
+# synthetic test fixture (mocked providers, placeholder IDs only)
+!tests/fixtures/plan_hybrid/plan.json
 crash.log
 crash.*.log
 override.tf
