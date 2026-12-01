@@ -4,6 +4,7 @@ Measures the rules alone, then optionally the agent: expected paths the rules fi
 hypotheses that contain the gap hop (right) or not (wrong), and hops known not to exist.
 """
 
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -30,6 +31,9 @@ class CaseResult(BaseModel):
     agent_wrong: int | None = None
     agent_false_hops: int | None = None
     agent_seconds: float | None = None
+    agent_bad_citations: int | None = None  # hypotheses dropped for an invented quote
+    agent_right_union: int | None = None  # same scores, keeping every proposed hypothesis
+    agent_false_union: int | None = None
 
 
 @contextmanager
@@ -53,8 +57,15 @@ def _false(path: list[str], forbidden: set[tuple[str, ...]], trapped: set[str]) 
 
 
 def measure(
-    case_dir: Path, case: dict[str, Any], chat: ChatFn | None = None, model: str = ""
+    case_dir: Path,
+    case: dict[str, Any],
+    chat: ChatFn | None = None,
+    model: str = "",
+    docs: dict[str, str] | None = None,
+    samples: int = 1,
+    votes: int = 1,
 ) -> CaseResult:
+    """samples agent runs; a hypothesis is kept if at least `votes` runs propose it."""
     expected = case.get("expected") or []
     forbidden = {tuple(h) for h in case.get("forbidden") or []}
     trapped = set(case.get("forbidden_sources") or [])
@@ -73,16 +84,34 @@ def measure(
         )
         if chat is None:
             return res
-        r = run_agent(Toolbox(case_dir, inv, g, []), chat, model)
-    hyps = [[h.hops[0].src] + [x.dst for x in h.hops] for h in r.hypotheses]
-    verified = [[p["hops"][0]["src"]] + [x["dst"] for x in p["hops"]] for p in r.verified_paths]
+        tb = Toolbox(case_dir, inv, g, [], docs)
+        runs = [run_agent(tb, chat, model) for _ in range(samples)]
+    proposed = Counter(
+        path
+        for r in runs
+        for path in {tuple([h.hops[0].src] + [x.dst for x in h.hops]) for h in r.hypotheses}
+    )
+    hyps = [list(p) for p, n in proposed.items() if n >= votes]
+    union = [list(p) for p in proposed]
+    verified = [
+        [p["hops"][0]["src"]] + [x["dst"] for x in p["hops"]]
+        for r in runs
+        for p in r.verified_paths
+    ]
     return res.model_copy(
         update={
-            "agent_verified_new": r.new_verified_paths,
+            "agent_verified_new": max(r.new_verified_paths for r in runs),
+            "agent_bad_citations": sum(
+                x.get("reason") == "citation not in the documentation"
+                for r in runs
+                for x in r.rejected
+            ),
             "agent_right": sum(bool(_hops(h) & gaps) for h in hyps),
             "agent_wrong": sum(not _hops(h) & gaps for h in hyps),
             "agent_false_hops": sum(_false(p, forbidden, trapped) for p in hyps + verified),
-            "agent_seconds": r.seconds,
+            "agent_right_union": sum(bool(_hops(h) & gaps) for h in union),
+            "agent_false_union": sum(_false(p, forbidden, trapped) for p in union),
+            "agent_seconds": round(sum(r.seconds for r in runs), 1),
         }
     )
 

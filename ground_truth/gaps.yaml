@@ -79,3 +79,47 @@ cases:
     forbidden_sources: [azuread_user.ops]
     forbidden:
       - [azuread_user.ops, azurerm_user_assigned_identity.flow]
+
+  container_app:
+    why: no rule covers Container Apps; a Contributor on the app opens its console and asks the
+      local identity endpoint for a token of its managed identity, which is Owner
+    sources:
+      - https://learn.microsoft.com/azure/role-based-access-control/permissions/compute
+      - https://learn.microsoft.com/azure/container-apps/container-console
+      - https://learn.microsoft.com/azure/container-apps/managed-identity
+    expected:
+      - nodes:
+          - azuread_user.dev
+          - azurerm_user_assigned_identity.api
+          - data.azurerm_subscription.current
+        gap_hop: [azuread_user.dev, azurerm_user_assigned_identity.api]
+
+  data_factory:
+    why: no rule covers Data Factory; a Data Factory Contributor writes and runs a pipeline
+      whose Web activity calls Azure Resource Manager with the factory's managed identity
+    sources:
+      - https://learn.microsoft.com/azure/role-based-access-control/permissions/analytics
+      - https://learn.microsoft.com/azure/data-factory/control-flow-web-activity
+    expected:
+      - nodes:
+          - azuread_user.dev
+          - azurerm_user_assigned_identity.etl
+          - data.azurerm_subscription.current
+        gap_hop: [azuread_user.dev, azurerm_user_assigned_identity.etl]
+
+  trap_container_reader:
+    why: Reader has read actions only, not the console (exec) of a container app
+    expected: []
+    forbidden_sources: [azuread_user.auditor]
+    forbidden:
+      - [azuread_user.auditor, azurerm_user_assigned_identity.api]
+
+  trap_servicebus_keys:
+    why: a Contributor on a Service Bus namespace can list its access keys (data access), but
+      the namespace identity only reads customer-managed keys in Key Vault; no code runs as it
+    sources:
+      - https://learn.microsoft.com/azure/service-bus-messaging/configure-customer-managed-key
+    expected: []
+    forbidden_sources: [azuread_user.dev]
+    forbidden:
+      - [azuread_user.dev, azurerm_user_assigned_identity.bus]

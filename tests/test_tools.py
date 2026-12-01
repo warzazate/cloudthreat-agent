@@ -146,3 +146,31 @@ def test_verify_path_accepts_xmgoat_ground_truth(scenario: str) -> None:
             for s, d, r in zip(nodes[:-1], nodes[1:], rules, strict=True)
         ]
         assert tb.call("verify_path", {"hops": hops})["verified"], hops
+
+
+DOCS = {
+    "microsoft.app/containerApps/exec/action": "Connect to console of a container app",
+    "Microsoft.App/containerApps/write": "Create or update a container app",
+}
+
+
+def test_search_docs_and_citations(tmp_path: Path) -> None:
+    from cloudthreat.agent.tools import DocsArgs, operation_docs
+
+    plain = Toolbox.from_dir(FIXTURE)
+    assert "search_docs" not in plain.tools  # only with a documentation clone
+    tb = Toolbox(plain.root, plain.inv, plain.g, [], DOCS)
+    hits = tb.search_docs(DocsArgs(query="ContainerApps  EXEC"))["items"]
+    assert hits == [
+        "microsoft.app/containerApps/exec/action: Connect to console of a container app"
+    ]
+    assert tb.cited(hits[0]) and tb.cited("microsoft.app/containerapps/exec/action: connect to")
+    assert not tb.cited("Connect to console of a container app")  # no operation named
+    assert not tb.cited("microsoft.app/containerApps/exec/action: Run code as the identity")
+    (tmp_path / "compute.md").write_text(
+        "> | `microsoft.app/containerApps/exec/action` | Connect to console of a container app |\n"
+        "> | microsoft.app/containerApps/read | Get a container app |\n"
+    )
+    assert operation_docs(tmp_path) == {
+        "microsoft.app/containerApps/exec/action": "Connect to console of a container app"
+    }

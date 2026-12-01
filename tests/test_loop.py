@@ -136,7 +136,7 @@ resource "azurerm_role_assignment" "vm_contrib" {
     user = llm.requests[0]["messages"][1]["content"]
     lead = next(line for line in user.splitlines() if "azurerm_data_factory.aa" in line)
     assert "runs as azurerm_user_assigned_identity.runbook_id" in lead
-    assert "azurerm_user_assigned_identity.vm_id (Contributor)" in lead
+    assert "azurerm_user_assigned_identity.vm_id (Contributor: *)" in lead  # role actions shown
 
 
 def test_empty_object_is_invalid_and_asked_again(tb: Toolbox) -> None:
@@ -205,3 +205,60 @@ def test_ollama_chat_sends_think_false_and_temperature_0(monkeypatch: pytest.Mon
     assert seen["think"] is False and seen["options"] == {"temperature": 0}
     ollama_chat("m", options={"temperature": 0.7})([], None, None)
     assert seen["options"] == {"temperature": 0.7}
+
+
+def test_invented_citation_drops_the_hypothesis(tb: Toolbox) -> None:
+    docs = {"microsoft.app/containerApps/exec/action": "Connect to console of a container app"}
+    tbd = Toolbox(tb.root, tb.inv, tb.g, [], docs)
+    hop = [{"src": ALICE, "dst": KV}]
+    real = "microsoft.app/containerApps/exec/action: Connect to console of a container app"
+    final = {
+        "hypotheses": [
+            {"hops": hop, "reason": "cited", "citation": real},
+            {"hops": hop, "reason": "made up", "citation": "Microsoft.X/run/action: runs code"},
+            {"hops": hop, "reason": "terraform gap"},
+        ]
+    }
+    llm = ScriptedLLM([{"content": "", "tool_calls": []}, {"content": json.dumps(final)}])
+    r = run_agent(tbd, llm)
+    assert [(h.reason, h.citation_verified) for h in r.hypotheses] == [
+        ("cited", True),
+        ("terraform gap", False),
+    ]
+    assert r.rejected[-1]["reason"] == "citation not in the documentation"
+    assert "search_docs" in json.dumps(llm.requests[0]["tools"])
+
+
+def test_path_through_a_resource_becomes_a_hop_to_its_identity(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        """
+resource "azuread_user" "dev" {
+  user_principal_name = "dev@example.com"
+}
+resource "azurerm_user_assigned_identity" "api" {
+  name                = "id-api"
+  resource_group_name = "rg"
+  location            = "westeurope"
+}
+resource "azurerm_container_app" "api" {
+  name                = "ca"
+  resource_group_name = "rg"
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.api.id]
+  }
+}
+"""
+    )
+    tbx = Toolbox.from_dir(tmp_path)
+    dev, app, mi = (
+        "azuread_user.dev",
+        "azurerm_container_app.api",
+        "azurerm_user_assigned_identity.api",
+    )
+    via = [{"src": dev, "dst": app}, {"src": app, "dst": mi}]
+    stop = [{"src": dev, "dst": app}]
+    final = {"hypotheses": [{"hops": via, "reason": "exec"}, {"hops": stop, "reason": "exec"}]}
+    llm = ScriptedLLM([{"content": "", "tool_calls": []}, {"content": json.dumps(final)}])
+    r = run_agent(tbx, llm)
+    assert [[(x.src, x.dst) for x in h.hops] for h in r.hypotheses] == [[(dev, mi)], [(dev, mi)]]

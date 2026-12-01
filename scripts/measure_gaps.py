@@ -1,6 +1,9 @@
 """Run the gap benchmark: rules alone, or rules + agent (--agent, needs a local Ollama).
 
 python scripts/measure_gaps.py [--agent] [--model cloudthreat-llm] [--out results.json]
+    [--perms-docs DIR] [--samples 5 --votes 3 --temperature 0.7]
+--perms-docs: azure-docs clone (articles/role-based-access-control/permissions), gives the
+agent the search_docs tool; see scripts/rule_candidates_docs.py for the clone command.
 """
 
 import argparse
@@ -8,6 +11,7 @@ import json
 from pathlib import Path
 
 from cloudthreat.agent.loop import DEFAULT_MODEL, cached, ollama_chat
+from cloudthreat.agent.tools import operation_docs
 from cloudthreat.gaps import load, measure
 
 ROOT = Path(__file__).parents[1]
@@ -19,11 +23,22 @@ def main() -> None:
     p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--cache-dir", type=Path, default=Path.home() / ".cache" / "cloudthreat" / "llm")
     p.add_argument("--out", type=Path)
+    p.add_argument("--perms-docs", type=Path)
+    p.add_argument("--samples", type=int, default=1)
+    p.add_argument("--votes", type=int, default=1)
+    p.add_argument("--temperature", type=float, default=0.0)
     a = p.parse_args()
-    chat = cached(ollama_chat(a.model), a.cache_dir, a.model) if a.agent else None
+    docs = operation_docs(a.perms_docs) if a.perms_docs else None
+    chat = None
+    if a.agent and a.temperature > 0:  # no cache: the samples must differ
+        chat = ollama_chat(a.model, options={"temperature": a.temperature})
+    elif a.agent:
+        chat = cached(ollama_chat(a.model), a.cache_dir, a.model)
     results = []
     for name, case in load(ROOT / "ground_truth" / "gaps.yaml").items():
-        r = measure(ROOT / "benchmarks" / "gaps" / name, case, chat, a.model)
+        r = measure(
+            ROOT / "benchmarks" / "gaps" / name, case, chat, a.model, docs, a.samples, a.votes
+        )
         results.append(r)
         print(r.model_dump_json(), flush=True)
     found = sum(r.rules_found for r in results)
@@ -37,7 +52,10 @@ def main() -> None:
         print(
             f"agent: {right} right / {wrong} wrong hypotheses, "
             f"{sum(r.agent_false_hops or 0 for r in results)} false hops, "
-            f"{sum(r.agent_verified_new or 0 for r in results)} new verified paths"
+            f"{sum(r.agent_verified_new or 0 for r in results)} new verified paths, "
+            f"{sum(r.agent_bad_citations or 0 for r in results)} invented citations; "
+            f"union of runs: {sum(r.agent_right_union or 0 for r in results)} right, "
+            f"{sum(r.agent_false_union or 0 for r in results)} false"
         )
     if a.out:
         a.out.write_text(json.dumps([r.model_dump() for r in results], indent=2))

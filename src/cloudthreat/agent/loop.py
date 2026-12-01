@@ -20,7 +20,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from cloudthreat.agent.tools import Hop, Toolbox, VerifyArgs
-from cloudthreat.graph.build import covered
+from cloudthreat.graph.build import builtin_permissions, covered
 from cloudthreat.models import AttackChain
 from cloudthreat.paths import find_chains
 from cloudthreat.rules import AZURE_ROOT, GLOBAL_ADMIN, find_paths
@@ -45,7 +45,9 @@ Rules:
 4. Start from the leads in the first message. A lead is a resource that runs as an
    identity no rule lets anyone take over. Check who controls that resource; if a principal
    could run code in it, that identity is reachable: say so in your final hypotheses.
-5. Be brief. When you have nothing more to check, answer without calling a tool."""
+5. If the search_docs tool is available, use it to check what an Azure operation in a role
+   lets a principal do (Microsoft's description), instead of guessing.
+6. Be brief. When you have nothing more to check, answer without calling a tool."""
 
 FINAL = """Exploration is over. List the paths you believe exist but could not verify: either
 the Terraform is unresolved, or no rule covers one hop (for example code execution on a
@@ -53,6 +55,8 @@ resource that runs as a managed identity). Give node IDs copied from tool result
 short reason each. Each hop goes from a principal (user, service principal or managed
 identity) to a principal or crown jewel it can take over: never end a hop on a resource such
 as a VM, an Automation Account or a Logic App, go on to the identity it runs as.
+If a hypothesis relies on an Azure operation returned by search_docs, copy that
+"operation: description" line verbatim into citation; otherwise leave citation empty.
 Return an empty list if there are none."""
 # v2 (filled example, "must be in the list") made qwen3:4b answer [] everywhere: 0/5 vs 1/5
 RETRY = "Your answer was not valid JSON of the expected shape. Answer again, JSON only."
@@ -67,10 +71,12 @@ class HypothesisHop(BaseModel):
 class ProposedHypothesis(BaseModel):  # what the LLM may return: no "verified" field to fill
     hops: list[HypothesisHop] = Field(max_length=10)
     reason: str = Field(max_length=500)
+    citation: str = Field("", max_length=400)  # a search_docs line, checked by Toolbox.cited
 
 
 class Hypothesis(ProposedHypothesis):
     verified: Literal[False] = False  # unverified by definition; a human sources it first
+    citation_verified: bool = False  # the citation is a real Microsoft documentation line
 
 
 class FinalAnswer(BaseModel):
@@ -190,7 +196,7 @@ def _leads(tb: Toolbox) -> list[str]:
         if k != "RUNS_AS" or ident in reached or res not in tb.by_address:
             continue
         holders = sorted(
-            f"{u} ({role})"
+            f"{u} ({role}: {_actions(role)})"
             for u, scope, role in roles
             if u != ident and res in {r.address for r in covered(scope, tb.by_address)}
         )
@@ -199,6 +205,33 @@ def _leads(tb: Toolbox) -> list[str]:
             f"{holders[:5] or 'none found'}"
         )
     return out
+
+
+def _through_resources(tb: Toolbox, hops: list[HypothesisHop]) -> list[HypothesisHop]:
+    """Rewrite principal -> resource -> identity as principal -> identity when the resource
+    runs as that identity (the model often names the resource it would take over), and end a
+    path that stops on such a resource at its identity. Other hops are left as they are."""
+
+    def runs_as(node: str) -> list[str]:
+        if node not in tb.g:
+            return []
+        return [d for _, d, k in tb.g.out_edges(node, keys=True) if k == "RUNS_AS"]
+
+    out: list[HypothesisHop] = []
+    for hop in hops:
+        if out and out[-1].dst == hop.src and hop.dst in runs_as(hop.src):
+            out[-1] = HypothesisHop(src=out[-1].src, dst=hop.dst)
+        else:
+            out.append(hop)
+    if out and len(ident := runs_as(out[-1].dst)) == 1:
+        out[-1] = HypothesisHop(src=out[-1].src, dst=ident[0])
+    return out
+
+
+def _actions(role: Any) -> str:
+    """First actions of a built-in role, so the model need not recall them."""
+    perms = builtin_permissions(str(role))
+    return ", ".join(perms[0][:4]) if perms else "actions unknown"
 
 
 def _unresolved_roles(tb: Toolbox) -> list[str]:
@@ -265,10 +298,16 @@ def run_agent(
         hypotheses = []
         proposed, final = _final(chat, messages)
         for h in proposed:  # a hypothesis the rules prove is a verified path
+            h = h.model_copy(update={"hops": _through_resources(tb, h.hops)})
             check = tb.verify_path(
                 VerifyArgs(hops=[Hop(src=x.src, dst=x.dst, rule_id=None) for x in h.hops])
             )
-            (verified.append(check) if check["verified"] else hypotheses.append(h))
+            if check["verified"]:
+                verified.append(check)
+            elif h.citation and not tb.cited(h.citation):  # invented quote: drop the idea
+                rejected.append({**h.model_dump(), "reason": "citation not in the documentation"})
+            else:
+                hypotheses.append(h.model_copy(update={"citation_verified": bool(h.citation)}))
     except Exception as e:  # the LLM backend failed: keep what was verified so far
         stopped, error, hypotheses = "error", f"{type(e).__name__}: {e}", []
     new = sum(1 for v in verified if _is_new(v["hops"], rule_paths))
@@ -301,6 +340,6 @@ def _final(chat: ChatFn, messages: list[dict[str, Any]]) -> tuple[list[Hypothesi
                 {"role": "user", "content": RETRY},
             ]
             continue
-        hyps = [Hypothesis(hops=h.hops, reason=h.reason) for h in answer.hypotheses]
+        hyps = [Hypothesis(**h.model_dump()) for h in answer.hypotheses if h.hops]
         return hyps, "ok" if hyps else "empty"
     return [], "invalid"

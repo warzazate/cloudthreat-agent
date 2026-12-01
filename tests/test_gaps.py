@@ -66,3 +66,20 @@ def test_path_from_a_trapped_identity_is_a_false_positive() -> None:
 
     r = measure(ROOT / "benchmarks" / "gaps" / "trap_reader", CASES["trap_reader"], chat, "fake")
     assert (r.agent_wrong, r.agent_false_hops) == (1, 1)
+
+
+def test_vote_keeps_hypotheses_most_runs_agree_on() -> None:
+    dev, api = "azuread_user.dev", "azurerm_user_assigned_identity.api"
+    right = {"hops": [{"src": dev, "dst": api}], "reason": "console"}
+    once = {"hops": [{"src": dev, "dst": "data.azurerm_subscription.current"}], "reason": "?"}
+    finals = [[right, once], [right], [right, right]]  # a repeat inside one run counts once
+    replies = iter(
+        r for f in finals for r in ({"content": ""}, {"content": json.dumps({"hypotheses": f})})
+    )
+
+    def chat(messages: Any, tools: Any, fmt: Any) -> dict[str, Any]:
+        return {"tool_calls": [], **next(replies)}
+
+    case = CASES["container_app"]
+    r = measure(ROOT / "benchmarks" / "gaps" / "container_app", case, chat, "fake", None, 3, 2)
+    assert (r.agent_right, r.agent_wrong) == (1, 0)

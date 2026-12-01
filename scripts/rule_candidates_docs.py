@@ -15,14 +15,12 @@ python scripts/rule_candidates_docs.py --perms-docs DIR --out /tmp/essai3.json
 
 import argparse
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 from cloudthreat.agent.loop import DEFAULT_MODEL, ollama_chat
+from cloudthreat.agent.tools import operation_docs
 
-# permission table row: | `operation` | description |
-ROW = re.compile(r"^>?\s*\|\s*`?(microsoft\.[a-z0-9.]+/[^\s|`]+)`?\s*\|([^|\n]*)\|", re.M | re.I)
 SAMPLES = 5
 VOTES = 3  # samples out of SAMPLES that must agree
 
@@ -68,15 +66,7 @@ Microsoft's documentation). actions: the exact operations from the list that all
 verbatim. takeover false if none does. how: one or two sentences."""
 
 
-def descriptions(perms_docs: Path) -> dict[str, str]:
-    """operation -> Microsoft description, write and action operations only."""
-    out: dict[str, str] = {}
-    for f in sorted(perms_docs.glob("*.md")):
-        for m in ROW.finditer(f.read_text(encoding="utf-8")):
-            op = m.group(1)
-            if op.lower().endswith(("/write", "/action")):
-                out.setdefault(op, m.group(2).strip())
-    return out
+descriptions = operation_docs  # operation -> Microsoft description (write / action only)
 
 
 def own(arm: str, desc: dict[str, str]) -> dict[str, str]:

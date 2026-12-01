@@ -26,6 +26,26 @@ from cloudthreat.rules import Graph, find_paths
 MAX_ITEMS = 50  # list results are cut beyond this, with "truncated": true
 MAX_TEXT = 4000  # characters of Terraform or attributes returned at most
 MAX_PATH_LEN = 10
+MAX_DOC_LINES = 20
+# permission table row in azure-docs articles/role-based-access-control/permissions/*.md
+DOC_ROW = re.compile(
+    r"^>?\s*\|\s*`?(microsoft\.[a-z0-9.]+/[^\s|`]+)`?\s*\|([^|\n]*)\|", re.M | re.I
+)
+
+
+def operation_docs(perms_docs: Path) -> dict[str, str]:
+    """Azure operation -> Microsoft description (write and action operations), read from a
+    local azure-docs clone as data. Loaded at run time, not shipped with the package."""
+    out: dict[str, str] = {}
+    for f in sorted(perms_docs.glob("*.md")):
+        for m in DOC_ROW.finditer(f.read_text(encoding="utf-8")):
+            if m.group(1).lower().endswith(("/write", "/action")):
+                out.setdefault(m.group(1), m.group(2).strip())
+    return out
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.lower().split())
 
 
 class NodeArgs(BaseModel):
@@ -52,6 +72,14 @@ class TfBlockArgs(BaseModel):
 
 class UnresolvedArgs(BaseModel):
     prefix: str | None = Field(None, max_length=512, description="Keep entries starting with this")
+
+
+class DocsArgs(BaseModel):
+    query: str = Field(
+        min_length=2,
+        max_length=120,
+        description="Words that must all appear, e.g. 'containerapps exec' or 'runbooks write'",
+    )
 
 
 class Hop(BaseModel):
@@ -110,7 +138,12 @@ def _block_text(text: str, header: re.Pattern[str]) -> str | None:
 
 class Toolbox:
     def __init__(
-        self, root: Path, inv: Inventory, graph: Graph, findings: list[Finding] | None = None
+        self,
+        root: Path,
+        inv: Inventory,
+        graph: Graph,
+        findings: list[Finding] | None = None,
+        docs: dict[str, str] | None = None,
     ) -> None:
         self.root = root.resolve()
         self.inv = inv
@@ -143,6 +176,14 @@ class Toolbox:
                 "Check a proposed path hop by hop against the sourced escalation rules.",
             ),
         }
+        self.docs = sorted((op, f"{op}: {d}") for op, d in (docs or {}).items())
+        if self.docs:
+            self.tools["search_docs"] = (
+                DocsArgs,
+                self.search_docs,
+                "Azure operations whose 'operation: Microsoft description' line contains all "
+                "the words. Use it to learn what a role's actions let a principal do.",
+            )
 
     @classmethod
     def from_dir(cls, root: Path, findings: list[Finding] | None = None) -> Toolbox:
@@ -260,6 +301,18 @@ class Toolbox:
             "untrusted_terraform": text[:MAX_TEXT],
             "truncated": len(text) > MAX_TEXT,
         }
+
+    def search_docs(self, a: DocsArgs) -> dict[str, Any]:
+        words = _norm(a.query).split()
+        hits = [line for _, line in self.docs if all(w in line.lower() for w in words)]
+        return {"items": hits[:MAX_DOC_LINES], "truncated": len(hits) > MAX_DOC_LINES}
+
+    def cited(self, citation: str) -> bool:
+        """The citation is part of one documentation line and names its operation (case and
+        spacing ignored): a quote the model invented or paraphrased fails."""
+        # shortcut: does not check that the operation belongs to the hop's resource type
+        c = _norm(citation)
+        return any(c in _norm(line) and op.lower() in c for op, line in self.docs)
 
     def get_unresolved(self, a: UnresolvedArgs) -> dict[str, Any]:
         items = [u for u in self.inv.unresolved if a.prefix is None or u.startswith(a.prefix)]
