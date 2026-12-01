@@ -26,3 +26,15 @@
 	path = labs/unseen/aks-openai-terraform
 	url = https://github.com/Azure-Samples/aks-openai-terraform.git
 	shallow = true
+[submodule "labs/unseen/Microhack-Ask-Analyze-Act"]
+	path = labs/unseen/Microhack-Ask-Analyze-Act
+	url = https://github.com/Azure-Samples/Microhack-Ask-Analyze-Act.git
+	shallow = true
+[submodule "labs/unseen/APIM-Unified-AI-Gateway-Sample"]
+	path = labs/unseen/APIM-Unified-AI-Gateway-Sample
+	url = https://github.com/Azure-Samples/APIM-Unified-AI-Gateway-Sample.git
+	shallow = true
+[submodule "labs/unseen/Copilot-Studio-with-Azure-AI-Search"]
+	path = labs/unseen/Copilot-Studio-with-Azure-AI-Search
+	url = https://github.com/Azure-Samples/Copilot-Studio-with-Azure-AI-Search.git
+	shallow = true

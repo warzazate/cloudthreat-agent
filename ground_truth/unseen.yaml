@@ -101,3 +101,5 @@ projects:
 #   the empty default became a principal "" (the false pair); a role_definition_id string
 #   holding client_config.subscription_id was read as the role. After the fixes: 2/2, 0 false.
 #   The post-fix score is no longer an unseen measure: new projects are needed for that.
+# Batch 2, first run, 2026-12-01, before any change: 3/10 expected pairs found, 4 pairs found,
+#   1 false pair (Microhack: TTYD group -> backups storage account).
