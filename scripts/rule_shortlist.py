@@ -19,26 +19,14 @@ import re
 from pathlib import Path
 from typing import Any
 
+from cloudthreat.agent.candidates import TAKEOVER_PATTERNS
 from cloudthreat.graph.build import resource_kind
 
 OPERATION = re.compile(r"^>?\s*\|\s*`?(microsoft\.[a-z0-9.]+/[^\s|`]+)`?\s*\|", re.M | re.I)
 IDENTITY_ARG = re.compile(r"^\*\s+`identity`\s+-", re.M)
 ARM_TYPE = re.compile(r"/providers/(Microsoft\.[A-Za-z]+)/([A-Za-z]+)")
 
-# operation-name fragments that suggest code, a job or a request run by the resource itself
-# shortcut: name heuristics miss paths hidden in a generic */write (e.g. APIM policies), widen here
-PATTERNS = {
-    "run_command": re.compile(r"runcommand", re.I),
-    "extension": re.compile(r"/extensions/write$", re.I),
-    "exec": re.compile(r"/(exec|execute|debug)/action$", re.I),
-    "script": re.compile(r"(scripts?|notebooks?|runbooks?)/write$", re.I),
-    "pipeline": re.compile(
-        r"(pipelines|dataflows|sparkjobdefinitions)/(write|createrun/action)$", re.I
-    ),
-    "job": re.compile(r"/(jobs|tasks|schedules)/(write|start/action|run/action)$", re.I),
-    "deployment_script": re.compile(r"deploymentscripts/write$", re.I),
-    "policy": re.compile(r"/apis?/policies/write$|/policies/write$", re.I),
-}
+PATTERNS = TAKEOVER_PATTERNS
 
 
 def operations(perms_docs: Path) -> set[str]:

@@ -14,6 +14,7 @@ import yaml
 from pydantic import BaseModel
 
 from cloudthreat import rules
+from cloudthreat.agent.candidates import candidates, regex_judge
 from cloudthreat.agent.loop import ChatFn, run_agent
 from cloudthreat.agent.tools import Toolbox
 from cloudthreat.graph.build import build_graph
@@ -32,6 +33,9 @@ class CaseResult(BaseModel):
     agent_false_hops: int | None = None
     agent_seconds: float | None = None
     agent_bad_citations: int | None = None  # hypotheses dropped by the documentation check
+    ref_right: int | None = None  # no-LLM reference: regex over granted operations
+    ref_wrong: int | None = None
+    ref_false: int | None = None
     agent_right_union: int | None = None  # same scores, keeping every proposed hypothesis
     agent_false_union: int | None = None
 
@@ -82,9 +86,18 @@ def measure(
             rules_found=sum(e["nodes"] in chains for e in expected),
             rules_false_hops=sum(_false(c, forbidden, trapped) for c in chains),
         )
+        tb = Toolbox(case_dir, inv, g, [], docs)
+        if docs:
+            ref = [[p, ident] for p, _, ident, ops in candidates(tb) if regex_judge(ops)]
+            res = res.model_copy(
+                update={
+                    "ref_right": sum(bool(_hops(h) & gaps) for h in ref),
+                    "ref_wrong": sum(not _hops(h) & gaps for h in ref),
+                    "ref_false": sum(_false(h, forbidden, trapped) for h in ref),
+                }
+            )
         if chat is None:
             return res
-        tb = Toolbox(case_dir, inv, g, [], docs)
         runs = [run_agent(tb, chat, model) for _ in range(samples)]
     proposed = Counter(
         path

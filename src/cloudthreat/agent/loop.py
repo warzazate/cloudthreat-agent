@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -20,8 +19,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
+from cloudthreat.agent.candidates import granted as granted_ops
 from cloudthreat.agent.tools import Hop, Toolbox, VerifyArgs
-from cloudthreat.graph.build import builtin_permissions, covered, grants
+from cloudthreat.graph.build import builtin_permissions, covered
 from cloudthreat.models import AttackChain
 from cloudthreat.paths import find_chains
 from cloudthreat.rules import AZURE_ROOT, GLOBAL_ADMIN, find_paths
@@ -238,36 +238,6 @@ def _through_resources(tb: Toolbox, hops: list[HypothesisHop]) -> list[Hypothesi
     return out
 
 
-def _type_ops(tb: Toolbox, rtype: str) -> list[str]:
-    """Documented operations of an azurerm type, matched on the words of its name."""
-    # shortcut: name heuristic (azurerm_data_factory -> Microsoft.DataFactory/factories); a type
-    # whose azurerm name differs from Azure's (linux_virtual_machine) gets none: map it if needed
-    words = [w for w in rtype.removeprefix("azurerm_").split("_") if len(w) >= 4]
-
-    def arm(op: str) -> str:
-        return re.sub(r"[^a-z]", "", "".join(op.lower().split("/")[:2]))
-
-    compact = rtype.removeprefix("azurerm_").replace("_", "")
-    exact = [op for op, _ in tb.docs if compact in arm(op)]  # container_app -> containerApps
-    return exact or [op for op, _ in tb.docs if words and all(w in arm(op) for w in words)]
-
-
-def _granted(tb: Toolbox, src: str, res: str) -> list[str]:
-    """Documented operations on res that src's Azure RBAC roles grant."""
-    roles = [
-        d
-        for _, scope, k, d in tb.g.out_edges(src, keys=True, data=True)
-        if k.startswith("HAS_ROLE")
-        and d.get("assignment") == "azure_rbac"
-        and res in {r.address for r in covered(scope, tb.by_address)}
-    ]
-    return [
-        op
-        for op in _type_ops(tb, tb.by_address[res].type)
-        if any(grants(op, d.get("actions", []), d.get("not_actions", [])) for d in roles)
-    ]
-
-
 def _check_hops(tb: Toolbox, chat: ChatFn, h: Hypothesis) -> tuple[Hypothesis | None, str]:
     """Documentation oracle for hops that take over a resource's identity: the operation must
     be one the principal's roles grant on the resource. The model only picks among them."""
@@ -277,7 +247,7 @@ def _check_hops(tb: Toolbox, chat: ChatFn, h: Hypothesis) -> tuple[Hypothesis | 
         for res, _, k in tb.g.in_edges(hop.dst, keys=True):
             if k != "RUNS_AS" or res not in tb.by_address:
                 continue
-            granted = _granted(tb, hop.src, res)
+            granted = granted_ops(tb, hop.src, res)
             if not granted:
                 return None, NOT_GRANTED
             cited = next((op for op in granted if op.lower() in h.citation.lower()), None)

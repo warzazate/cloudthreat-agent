@@ -305,7 +305,7 @@ def _aca(tmp_path: Path, role: str, picks: list[str]) -> Any:
 
 
 def test_doc_oracle_keeps_a_granted_operation_the_model_picks(tmp_path: Path) -> None:
-    from cloudthreat.agent.loop import _type_ops
+    from cloudthreat.agent.candidates import type_ops as _type_ops
 
     r, llm = _aca(tmp_path, "Contributor", [EXEC])
     (h,) = r.hypotheses

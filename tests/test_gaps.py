@@ -83,3 +83,21 @@ def test_vote_keeps_hypotheses_most_runs_agree_on() -> None:
     case = CASES["container_app"]
     r = measure(ROOT / "benchmarks" / "gaps" / "container_app", case, chat, "fake", None, 3, 2)
     assert (r.agent_right, r.agent_wrong) == (1, 0)
+
+
+def test_regex_reference_on_granted_operations() -> None:
+    from cloudthreat.agent.candidates import regex_judge
+
+    docs = {
+        "microsoft.app/containerApps/exec/action": "Connect to console of a container app",
+        "Microsoft.ServiceBus/namespaces/authorizationRules/listkeys/action": "List keys",
+        "Microsoft.Batch/batchAccounts/pools/write": "Creates a new pool on a Batch account",
+    }
+    assert regex_judge(list(docs)) == ["microsoft.app/containerApps/exec/action"]
+    app = measure(ROOT / "benchmarks" / "gaps" / "container_app", CASES["container_app"], docs=docs)
+    assert (app.ref_right, app.ref_wrong, app.ref_false) == (1, 0, 0)
+    bus = "trap_servicebus_keys"
+    sb = measure(ROOT / "benchmarks" / "gaps" / bus, CASES[bus], docs=docs)
+    assert (sb.ref_right, sb.ref_false) == (0, 0)  # listkeys granted, not judged a takeover
+    pool = measure(ROOT / "benchmarks" / "gaps" / "batch_pool", CASES["batch_pool"], docs=docs)
+    assert pool.ref_right == 0  # pools/write is granted but its name does not look like code

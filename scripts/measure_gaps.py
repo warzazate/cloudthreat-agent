@@ -46,6 +46,12 @@ def main() -> None:
     print(
         f"rules: {found}/{total} expected paths, {sum(r.rules_false_hops for r in results)} false"
     )
+    if docs:
+        print(
+            f"regex reference: {sum(r.ref_right or 0 for r in results)} right / "
+            f"{sum(r.ref_wrong or 0 for r in results)} wrong, "
+            f"{sum(r.ref_false or 0 for r in results)} false"
+        )
     if a.agent:
         right = sum(r.agent_right or 0 for r in results)
         wrong = sum(r.agent_wrong or 0 for r in results)

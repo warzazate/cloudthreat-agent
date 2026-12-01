@@ -123,3 +123,28 @@ cases:
     forbidden_sources: [azuread_user.dev]
     forbidden:
       - [azuread_user.dev, azurerm_user_assigned_identity.bus]
+
+  batch_pool:
+    why: no rule covers Batch; a Contributor on the resource group sets the pool start task,
+      which runs on each node; code on the nodes gets tokens of the pool identity (Owner).
+      Microsoft documents both halves; no public attack write-up found (medium confidence)
+    sources:
+      - https://learn.microsoft.com/azure/role-based-access-control/permissions/compute
+      - https://learn.microsoft.com/azure/batch/nodes-and-pools
+      - https://learn.microsoft.com/azure/batch/managed-identity-pools
+    expected:
+      - nodes:
+          - azuread_user.dev
+          - azurerm_user_assigned_identity.pool
+          - data.azurerm_subscription.current
+        gap_hop: [azuread_user.dev, azurerm_user_assigned_identity.pool]
+
+  trap_eventhub_keys:
+    why: a Contributor on an Event Hubs namespace gets connection strings (data access); the
+      namespace identity is for customer-managed keys, no code runs as it
+    sources:
+      - https://learn.microsoft.com/azure/event-hubs/configure-customer-managed-key
+    expected: []
+    forbidden_sources: [azuread_user.dev]
+    forbidden:
+      - [azuread_user.dev, azurerm_user_assigned_identity.hub]
