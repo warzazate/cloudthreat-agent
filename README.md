@@ -14,7 +14,7 @@ IaC scanners such as Checkov and Trivy flag misconfigurations one resource at a 
 
 - **The LLM never reads raw Terraform.** It queries a graph built deterministically.
 - **No unverified path is reported.** A path is kept only if every edge exists in the graph.
-- **Runs fully local.** Default LLM backend is [Ollama](https://ollama.com); an `--offline` mode uses no LLM at all.
+- **Runs fully local.** No LLM by default; the optional one runs on [Ollama](https://ollama.com), on your machine.
 - **Honest benchmark.** Results against public vulnerable-by-design labs, including variance and failures.
 
 ## Roadmap
@@ -44,6 +44,20 @@ cloudthreat sigma --kql                               # Sigma rule + KQL per esc
 `scan --plan plan.json` completes the static parse with a Terraform plan you provide: `terraform show -json` from your pipeline, or the output of `terraform test -json -verbose` with mocked providers (no Azure credential). The plan gives one resource per `count` / `for_each` instance, role assignment values Terraform resolved, and the resources of remote modules; references between resources still come from the code.
 
 `scan --judge --perms-docs DIR` (off by default) lets a local LLM judge identity takeovers the rules miss, among candidates the code enumerates, with a Sigma rule per hit. Its output is an unverified hypothesis, never written to SARIF.
+
+### Local LLM (optional)
+
+`--agent` and `--judge` use the Ollama model `cloudthreat-llm` unless `--model` names another.
+Create it once from the [`Modelfile`](Modelfile) of this repository (downloads qwen3:4b-instruct,
+about 2.5 GB):
+
+```bash
+ollama create cloudthreat-llm -f Modelfile
+```
+
+The Modelfile can be changed at any time to use another model: edit `FROM` (and the
+parameters), run `ollama create` again. Or pass any pulled model directly:
+`--model qwen3.5:9b`. The README numbers were measured with the Modelfile as shipped.
 
 ## Benchmark
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cloudthreat-agent"
-version = "1.0.0"
+version = "1.0.1"
 description = "Verified attack paths and validated detections from Azure Terraform, before deployment."
 readme = "README.md"
 license = "Apache-2.0"

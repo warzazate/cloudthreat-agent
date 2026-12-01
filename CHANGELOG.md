@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1 - 2026-12-01
+
+- `Modelfile` for the default local model `cloudthreat-llm` (used by `--agent` / `--judge`),
+  with setup steps in the README; it was a local name only, unknown on a fresh install.
+- README: removed a non-existent `--offline` flag (no LLM runs unless asked).
+
 ## 1.0.0 - 2026-12-01
 
 First release.
