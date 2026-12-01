@@ -112,3 +112,6 @@ projects:
 # Batch 2, LLM judge (cloudthreat-llm, 5 samples, 3 votes): 1 candidate, 0 kept. Copilot-Studio
 #   script_identity -> Search Service Contributor on ai_search (runs as its system identity):
 #   a real takeover (indexer data source with the managed identity), missed by the model.
+# Batch 2, LLM judge with Foundation-Sec-8B-Reasoning (cloudthreat-llm-sec8b, same votes):
+#   kept the candidate, for debugSessions/execute (wrong operation, like the regex); 0 with
+#   --reason. The real route (listAdminKeys -> indexer with the managed identity) was not named.

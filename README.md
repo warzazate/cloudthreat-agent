@@ -87,7 +87,9 @@ Read these numbers with their limits:
   3 projects (Search Service Contributor on a search service that runs as its own managed
   identity), 0 kept. The takeover is real: a data source and indexer can authenticate with
   the service identity. A false negative of the small model; the regex reference kept it,
-  for the wrong operation (`debugSessions/execute`).
+  for the wrong operation (`debugSessions/execute`). Foundation-Sec-8B-Reasoning (Cisco,
+  GPU) kept it too, for the same wrong operation, and dropped it with `--reason`. The real
+  route is the admin key (`listAdminKeys`), which no model named.
 - **XMGoat "other" pairs** include the deployer's own Key Vault access policies: true, but
   expected, since the deployer created the vault.
 - **The gap benchmark is built to fail.** Its cases are identity takeovers no rule covers;
