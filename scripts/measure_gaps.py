@@ -27,6 +27,7 @@ def main() -> None:
     p.add_argument("--samples", type=int, default=1)
     p.add_argument("--votes", type=int, default=1)
     p.add_argument("--temperature", type=float, default=0.0)
+    p.add_argument("--judge", action="store_true", help="LLM judges enumerated candidates only")
     a = p.parse_args()
     docs = operation_docs(a.perms_docs) if a.perms_docs else None
     chat = None
@@ -37,7 +38,14 @@ def main() -> None:
     results = []
     for name, case in load(ROOT / "ground_truth" / "gaps.yaml").items():
         r = measure(
-            ROOT / "benchmarks" / "gaps" / name, case, chat, a.model, docs, a.samples, a.votes
+            ROOT / "benchmarks" / "gaps" / name,
+            case,
+            chat,
+            a.model,
+            docs,
+            a.samples,
+            a.votes,
+            a.judge,
         )
         results.append(r)
         print(r.model_dump_json(), flush=True)
@@ -52,7 +60,13 @@ def main() -> None:
             f"{sum(r.ref_wrong or 0 for r in results)} wrong, "
             f"{sum(r.ref_false or 0 for r in results)} false"
         )
-    if a.agent:
+    if a.agent and a.judge:
+        print(
+            f"LLM judge: {sum(r.judge_right or 0 for r in results)} right / "
+            f"{sum(r.judge_wrong or 0 for r in results)} wrong, "
+            f"{sum(r.judge_false or 0 for r in results)} false"
+        )
+    elif a.agent:
         right = sum(r.agent_right or 0 for r in results)
         wrong = sum(r.agent_wrong or 0 for r in results)
         print(

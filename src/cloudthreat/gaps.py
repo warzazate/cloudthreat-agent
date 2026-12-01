@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from cloudthreat import rules
 from cloudthreat.agent.candidates import candidates, regex_judge
-from cloudthreat.agent.loop import ChatFn, run_agent
+from cloudthreat.agent.loop import ChatFn, judge_candidates, run_agent
 from cloudthreat.agent.tools import Toolbox
 from cloudthreat.graph.build import build_graph
 from cloudthreat.parsers.terraform_hcl import parse_dir
@@ -36,6 +36,9 @@ class CaseResult(BaseModel):
     ref_right: int | None = None  # no-LLM reference: regex over granted operations
     ref_wrong: int | None = None
     ref_false: int | None = None
+    judge_right: int | None = None  # LLM judging the enumerated candidates
+    judge_wrong: int | None = None
+    judge_false: int | None = None
     agent_right_union: int | None = None  # same scores, keeping every proposed hypothesis
     agent_false_union: int | None = None
 
@@ -68,6 +71,7 @@ def measure(
     docs: dict[str, str] | None = None,
     samples: int = 1,
     votes: int = 1,
+    judge: bool = False,
 ) -> CaseResult:
     """samples agent runs; a hypothesis is kept if at least `votes` runs propose it."""
     expected = case.get("expected") or []
@@ -98,6 +102,15 @@ def measure(
             )
         if chat is None:
             return res
+        if judge:  # the model only judges what the code enumerated, no exploration
+            kept = [[p, ident] for p, ident, _ in judge_candidates(tb, chat, samples, votes)]
+            return res.model_copy(
+                update={
+                    "judge_right": sum(bool(_hops(h) & gaps) for h in kept),
+                    "judge_wrong": sum(not _hops(h) & gaps for h in kept),
+                    "judge_false": sum(_false(h, forbidden, trapped) for h in kept),
+                }
+            )
         runs = [run_agent(tb, chat, model) for _ in range(samples)]
     proposed = Counter(
         path

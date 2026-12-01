@@ -101,3 +101,19 @@ def test_regex_reference_on_granted_operations() -> None:
     assert (sb.ref_right, sb.ref_false) == (0, 0)  # listkeys granted, not judged a takeover
     pool = measure(ROOT / "benchmarks" / "gaps" / "batch_pool", CASES["batch_pool"], docs=docs)
     assert pool.ref_right == 0  # pools/write is granted but its name does not look like code
+
+
+def test_llm_judge_votes_on_enumerated_candidates() -> None:
+    pool = "Microsoft.Batch/batchAccounts/pools/write"
+    docs = {pool: "Creates a new pool on a Batch account or updates an existing pool"}
+    answers = iter([pool, "none", pool, "none", "none", "none"])
+
+    def chat(messages: Any, tools: Any, fmt: Any) -> dict[str, Any]:
+        assert fmt["properties"]["operation"]["enum"] == [pool, "none"]
+        return {"content": json.dumps({"operation": next(answers)}), "tool_calls": []}
+
+    case = CASES["batch_pool"]
+    found = measure(ROOT / "benchmarks" / "gaps" / "batch_pool", case, chat, "f", docs, 3, 2, True)
+    assert (found.judge_right, found.judge_false) == (1, 0)
+    lost = measure(ROOT / "benchmarks" / "gaps" / "batch_pool", case, chat, "f", docs, 3, 2, True)
+    assert lost.judge_right == 0  # only one of three answers named an operation

@@ -13,12 +13,14 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
+from cloudthreat.agent.candidates import candidates
 from cloudthreat.agent.candidates import granted as granted_ops
 from cloudthreat.agent.tools import Hop, Toolbox, VerifyArgs
 from cloudthreat.graph.build import builtin_permissions, covered
@@ -238,6 +240,47 @@ def _through_resources(tb: Toolbox, hops: list[HypothesisHop]) -> list[Hypothesi
     return out
 
 
+def _pick(
+    tb: Toolbox, chat: ChatFn, src: str, dst: str, res: str, granted: list[str]
+) -> str | None:
+    """Ask the model which granted operation lets src act as dst; None for "none" or junk."""
+    docs = dict(tb.docs)
+    ops = granted[:MAX_GRANTED]
+    prompt = PICK.format(
+        src=src,
+        dst=dst,
+        res=res,
+        rtype=tb.by_address[res].type,
+        ops="\n".join(f"- {docs[op]}" for op in ops),
+    )
+    schema = {
+        "type": "object",
+        "properties": {"operation": {"type": "string", "enum": [*ops, "none"]}},
+        "required": ["operation"],
+    }
+    reply = chat([{"role": "user", "content": prompt}], None, schema)
+    try:
+        pick = str(json.loads(reply.get("content") or "{}").get("operation"))
+    except (json.JSONDecodeError, AttributeError):
+        return None
+    return pick if pick in ops else None
+
+
+def judge_candidates(
+    tb: Toolbox, chat: ChatFn, samples: int = 1, votes: int = 1
+) -> list[tuple[str, str, str]]:
+    """The model judges each candidate the code enumerated (closed list of granted,
+    documented operations); kept when at least `votes` of `samples` answers name one.
+    Returns (principal, identity, most chosen operation)."""
+    out = []
+    for src, res, ident, granted in candidates(tb):
+        picks = [_pick(tb, chat, src, ident, res, granted) for _ in range(samples)]
+        named = [p for p in picks if p]
+        if len(named) >= votes:
+            out.append((src, ident, Counter(named).most_common(1)[0][0]))
+    return out
+
+
 def _check_hops(tb: Toolbox, chat: ChatFn, h: Hypothesis) -> tuple[Hypothesis | None, str]:
     """Documentation oracle for hops that take over a resource's identity: the operation must
     be one the principal's roles grant on the resource. The model only picks among them."""
@@ -251,28 +294,9 @@ def _check_hops(tb: Toolbox, chat: ChatFn, h: Hypothesis) -> tuple[Hypothesis | 
             if not granted:
                 return None, NOT_GRANTED
             cited = next((op for op in granted if op.lower() in h.citation.lower()), None)
+            cited = cited or _pick(tb, chat, hop.src, hop.dst, res, granted)
             if cited is None:
-                ops = granted[:MAX_GRANTED]
-                prompt = PICK.format(
-                    src=hop.src,
-                    dst=hop.dst,
-                    res=res,
-                    rtype=tb.by_address[res].type,
-                    ops="\n".join(f"- {docs[op]}" for op in ops),
-                )
-                schema = {
-                    "type": "object",
-                    "properties": {"operation": {"type": "string", "enum": [*ops, "none"]}},
-                    "required": ["operation"],
-                }
-                reply = chat([{"role": "user", "content": prompt}], None, schema)
-                try:
-                    pick = str(json.loads(reply.get("content") or "{}").get("operation"))
-                except (json.JSONDecodeError, AttributeError):
-                    pick = "none"
-                if pick not in ops:
-                    return None, NO_PICK
-                cited = pick
+                return None, NO_PICK
             h = h.model_copy(update={"citation": docs[cited], "citation_verified": True})
     return h, ""
 
