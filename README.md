@@ -24,7 +24,7 @@ IaC scanners such as Checkov and Trivy flag misconfigurations one resource at a 
 | v0.1 | Parse Azure Terraform into a graph, attach Checkov / Trivy findings |
 | v0.2 | Deterministic privilege-escalation paths, tagged with MITRE ATT&CK |
 | v0.3 | LLM agent with hypothesis-then-verification loop; Markdown, SARIF, JSON reports |
-| v0.4 | Sigma rules converted to KQL, validated against replayed attacks |
+| v0.4 | Sigma rules converted to KQL, validated in Azure Data Explorer against documented log events (no live Azure subscription, so not replayed attacks) |
 | v1.0 | Public benchmark, PyPI release |
 
 ## Development
