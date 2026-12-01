@@ -1,0 +1,42 @@
+# Expected (entry, crown jewel) pairs for public projects the tool had never been run on.
+# Written by hand from the code and the Microsoft role documentation on 2026-12-01, BEFORE the
+# tool was run on them (anti-contamination, phase 5). Only addresses, no project code.
+# A pair is expected when the entry gets, through roles granted in this Terraform, access to a
+# crown jewel (Key Vault, storage account, subscription, Global Administrator, Azure root).
+# Scored on the pairs: recall = expected found, precision = found that are expected.
+projects:
+  functions-quickstart-dotnet-azd-tf:
+    repo: https://github.com/Azure-Samples/functions-quickstart-dotnet-azd-tf
+    commit: 38f0b0a
+    license: MIT
+    dir: infra
+    expected:
+      # Storage Blob Data Owner on the deployment storage, for the Function App identity
+      - [azurerm_user_assigned_identity.api_identity, azurerm_storage_account.function_storage]
+      # same role for the identity running terraform (data.azurerm_client_config.object_id)
+      - [data.azurerm_client_config.current, azurerm_storage_account.function_storage]
+    notes: >-
+      var.principal_id (count on a non-empty string) gets the same role: a literal object ID,
+      no node, not expected. Monitoring Metrics Publisher on Application Insights reaches no
+      jewel. Writing the deployment package (Blob Data Owner on its container) runs code as
+      api_identity, but that identity reaches nothing more than the writer already has: no
+      extra pair.
+  ai-gateway-foundry-terraform:
+    repo: https://github.com/Azure-Samples/ai-gateway-foundry-terraform
+    commit: 704650a
+    license: MIT
+    dir: standalone
+    expected: []
+    notes: >-
+      Roles are Foundry User / Foundry Project Manager, Monitoring Metrics Publisher and AI
+      Gateway User on azapi resources: no crown jewel in this project.
+  aks-openai-terraform:
+    repo: https://github.com/Azure-Samples/aks-openai-terraform
+    commit: ca08799
+    license: MIT
+    dir: terraform
+    expected: []
+    notes: >-
+      The Key Vault uses RBAC (default true) and no role is granted on it. The deployment
+      script identity is AKS Cluster Admin, reaching the cluster and so its kubelet / workload
+      identities, but those hold only AcrPull and Cognitive Services User: no jewel.
