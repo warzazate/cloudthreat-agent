@@ -1,3 +1,5 @@
 """cloudthreat-agent: verified attack paths and validated detections from Azure Terraform."""
 
-__version__ = "0.0.1"
+from importlib.metadata import version
+
+__version__ = version("cloudthreat-agent")  # single source: pyproject.toml

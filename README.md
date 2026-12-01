@@ -4,7 +4,7 @@
 
 `cloudthreat-agent` reads Azure Terraform, builds a deterministic identity-and-resource graph, and finds the attack paths an adversary could chain from misconfigurations. A local LLM agent explores the graph through tools, and every path it proposes is re-verified by deterministic code before it is reported. Each verified path comes with a STRIDE threat model, a Terraform fix, and a Sigma detection rule converted to KQL.
 
-> **Status: proof of concept (v0.4).** Deterministic paths, Sigma/KQL detections and the benchmarks run; no release yet. See the roadmap below.
+> **Status: v1.0 (beta).** Deterministic paths, Sigma/KQL detections and a public benchmark. Read its limits below before trusting a result.
 
 ## Why
 
@@ -25,7 +25,13 @@ IaC scanners such as Checkov and Trivy flag misconfigurations one resource at a 
 | v0.2 | Deterministic privilege-escalation paths, tagged with MITRE ATT&CK |
 | v0.3 | LLM agent with hypothesis-then-verification loop; Markdown, SARIF, JSON reports |
 | v0.4 | Sigma rules converted to KQL, validated in Azure Data Explorer against documented log events (no live Azure subscription, so not replayed attacks) |
-| v1.0 | Public benchmark, PyPI release |
+| v1.0 | Public benchmark on unseen projects, PyPI release |
+
+## Install
+
+```bash
+pip install cloudthreat-agent        # Python 3.12+
+```
 
 ## Usage
 
@@ -41,8 +47,16 @@ cloudthreat sigma --kql                               # Sigma rule + KQL per esc
 
 ## Benchmark
 
-Reproduce with `git submodule update --init && python scripts/benchmark.py` (deterministic, no
-LLM, a few seconds). Results at commit time:
+Reproduce it (Python 3.12+, deterministic, no LLM, about one minute from a fresh clone):
+
+```bash
+git clone https://github.com/warzazate/cloudthreat-agent && cd cloudthreat-agent
+git submodule update --init --depth 1 labs/xmgoat labs/unseen/*
+python3.12 -m venv .venv && .venv/bin/pip install -e .
+.venv/bin/python scripts/benchmark.py
+```
+
+Results at commit time:
 
 | Measure | Count | Rate |
 |---|---|---|
