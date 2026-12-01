@@ -15,7 +15,7 @@ from cloudthreat.agent.loop import (
     ollama_chat,
     run_agent,
 )
-from cloudthreat.agent.tools import Toolbox, operation_docs
+from cloudthreat.agent.tools import Toolbox, data_operations, operation_docs
 from cloudthreat.detections.catalog import SPECS
 from cloudthreat.detections.sigma import hypothesis_rule, template, verify
 from cloudthreat.graph.build import attach_findings, build_graph, role_warnings
@@ -116,20 +116,20 @@ def main(argv: list[str] | None = None) -> int:
             tb = Toolbox(args.path, inv, graph, findings, operation_docs(args.perms_docs))
             opts = {"temperature": 0.7, **({"num_predict": 4096} if args.reason else {})}
             chat = ollama_chat(args.model, options=opts)
-            hits = judge_candidates(tb, chat, 5, 3, reason=args.reason)
+            data_ops = data_operations(args.perms_docs)
+            hits = []
+            for p, i, op in judge_candidates(tb, chat, 5, 3, reason=args.reason):
+                hit: dict[str, str | None] = {"principal": p, "identity": i, "operation": op}
+                if op.lower() in data_ops:  # an AzureActivity rule would never fire
+                    hit["sigma"] = hit["kql"] = None
+                    hit["note"] = "DataAction: not in AzureActivity, needs resource logs"
+                else:
+                    hit["sigma"], hit["kql"] = hypothesis_rule(p, i, op)
+                hits.append(hit)
             out["judge"] = {
                 "model": args.model,
                 "status": "unverified hypotheses, never in SARIF",
-                "hits": [
-                    dict(
-                        zip(
-                            ("principal", "identity", "operation", "sigma", "kql"),
-                            (p, i, op, *hypothesis_rule(p, i, op)),
-                            strict=True,
-                        )
-                    )
-                    for p, i, op in hits
-                ],
+                "hits": hits,
             }
         print(json.dumps(out, indent=2))
         return 0

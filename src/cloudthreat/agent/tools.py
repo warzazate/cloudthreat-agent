@@ -31,6 +31,8 @@ MAX_DOC_LINES = 20
 DOC_ROW = re.compile(
     r"^>?\s*\|\s*`?(microsoft\.[a-z0-9.]+/[^\s|`]+)`?\s*\|([^|\n]*)\|", re.M | re.I
 )
+# header opening each table of those pages: "| Action |" or "| **DataAction** |"
+DOC_HEADER = re.compile(r"^>?\s*\|\s*\**(data)?action\**\s*\|", re.I)
 
 
 def operation_docs(perms_docs: Path) -> dict[str, str]:
@@ -41,6 +43,20 @@ def operation_docs(perms_docs: Path) -> dict[str, str]:
         for m in DOC_ROW.finditer(f.read_text(encoding="utf-8")):
             if m.group(1).lower().endswith(("/write", "/action")):
                 out.setdefault(m.group(1), m.group(2).strip())
+    return out
+
+
+def data_operations(perms_docs: Path) -> set[str]:
+    """Lower-case operations listed under a DataAction table: data plane, absent from
+    AzureActivity (they need resource logs, under other names)."""
+    out: set[str] = set()
+    for f in sorted(perms_docs.glob("*.md")):
+        data = False
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if h := DOC_HEADER.match(line):
+                data = bool(h.group(1))
+            elif data and (m := DOC_ROW.match(line)):
+                out.add(m.group(1).lower())
     return out
 
 

@@ -176,6 +176,20 @@ def test_search_docs_and_citations(tmp_path: Path) -> None:
     }
 
 
+def test_data_operations_come_from_dataaction_tables(tmp_path: Path) -> None:
+    from cloudthreat.agent.tools import data_operations
+
+    (tmp_path / "compute.md").write_text(
+        "> | Action | Description |\n"
+        "> | `Microsoft.Batch/batchAccounts/pools/write` | Creates a new pool |\n"
+        "> | **DataAction** | **Description** |\n"
+        "> | `microsoft.app/containerApps/exec/action` | Connect to console |\n"
+        "> | Action | Description |\n"
+        "> | `Microsoft.App/jobs/start/action` | Start a job |\n"
+    )
+    assert data_operations(tmp_path) == {"microsoft.app/containerapps/exec/action"}
+
+
 def test_docsearch_ranks_paragraphs_about_the_resource(tmp_path: Path) -> None:
     from cloudthreat.agent.docsearch import DocSearch
 

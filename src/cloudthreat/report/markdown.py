@@ -134,6 +134,7 @@ def _judge(scan: dict[str, Any]) -> list[str]:
     ]
     out += [
         f"- {_code(h['principal'])} → {_code(h['identity'])} via {_code(h['operation'])}"
+        + (f" ({_text(h['note'])})" if h.get("note") else "")
         for h in j["hits"]
     ] or ["No hit."]
     return out + [""]

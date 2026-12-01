@@ -64,11 +64,18 @@ def test_scan_judge_adds_a_sigma_rule_per_hit(
 ) -> None:
     import cloudthreat.cli as cli
 
-    op = "Microsoft.Batch/batchAccounts/pools/write"
+    op, exec_ = (
+        "Microsoft.Batch/batchAccounts/pools/write",
+        "microsoft.app/containerApps/exec/action",
+    )
+    (tmp_path / "compute.md").write_text(
+        f"> | **DataAction** | **Description** |\n> | `{exec_}` | Connect to console |\n"
+    )
     monkeypatch.setattr(cli, "ollama_chat", lambda *a, **k: None)
-    monkeypatch.setattr(cli, "judge_candidates", lambda *a, **k: [("dev", "pool_id", op)])
+    found = [("dev", "pool_id", op), ("dev", "app_id", exec_)]
+    monkeypatch.setattr(cli, "judge_candidates", lambda *a, **k: found)
     args = ["scan", str(FIXTURE), "--skip-scanners", "--judge", "--perms-docs", str(tmp_path)]
     assert main(args) == 0
-    judge = json.loads(capsys.readouterr().out)["judge"]
-    (hit,) = judge["hits"]
-    assert hit["operation"] == op and op in hit["sigma"] and op in hit["kql"]
+    pool, app = json.loads(capsys.readouterr().out)["judge"]["hits"]
+    assert op in pool["sigma"] and op in pool["kql"]
+    assert app["sigma"] is None and "DataAction" in app["note"]

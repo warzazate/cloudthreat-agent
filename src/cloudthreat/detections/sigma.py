@@ -74,8 +74,7 @@ def hypothesis_rule(principal: str, identity: str, operation: str) -> tuple[str,
     """(Sigma YAML, KQL) watching the operation the LLM judge picked (scan --judge). Same shape
     as template(), but an unverified hypothesis: no sourced rule backs it, a human must check
     the operation and source it before deploying."""
-    # shortcut: assumes a control-plane operation (AzureActivity); a DataAction picked by the
-    # judge is not in the activity log, split the docs by table if that happens
+    # control-plane operations only: the caller skips DataActions (not in AzureActivity)
     doc: dict[str, Any] = {
         "title": f"Hypothesis: {principal} acts as {identity}"[:256],
         "id": str(uuid.uuid5(NAMESPACE, f"{principal}|{identity}|{operation}")),
