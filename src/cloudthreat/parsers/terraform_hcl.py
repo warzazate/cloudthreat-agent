@@ -265,6 +265,12 @@ def parse_dir(path: Path) -> Inventory:
     (source = "./..."). Resources inside a module get Terraform addresses: module.a.type.name.
     shortcut: count / for_each on modules are ignored (one instance); remote modules need --plan;
     count / for_each on resources are evaluated only for role assignments (_instances)."""
+    return build_inventory(*read_resources(path))
+
+
+def read_resources(path: Path) -> tuple[list[Resource], list[str]]:
+    """Resources of parse_dir and what could not be resolved, before identities and role
+    assignments are derived (--plan completes them in between)."""
     raw: list[tuple[_Scope, bool, str, str, str, dict[str, Any]]] = []
     unresolved: list[str] = []
     _read(path, path.resolve(), _Scope(prefix="", args={}, parent=None), raw, unresolved, 0)
@@ -297,7 +303,12 @@ def parse_dir(path: Path) -> Inventory:
                 refs=refs,
             )
         )
+    return resources, unresolved
 
+
+def build_inventory(resources: list[Resource], unresolved: list[str]) -> Inventory:
+    """Identities and role assignments derived from the resources."""
+    unresolved = list(unresolved)
     identities = _identities(resources)
     by_address = {i.address: i for i in identities}
     assignments = [

@@ -27,6 +27,18 @@ IaC scanners such as Checkov and Trivy flag misconfigurations one resource at a 
 | v0.4 | Sigma rules converted to KQL, validated in Azure Data Explorer against documented log events (no live Azure subscription, so not replayed attacks) |
 | v1.0 | Public benchmark, PyPI release |
 
+## Usage
+
+```bash
+cloudthreat scan path/to/terraform > scan.json        # graph, attack paths, fixes, findings
+cloudthreat report scan.json --format md              # or sarif (--source path/to/terraform)
+cloudthreat sigma --kql                               # Sigma rule + KQL per escalation rule
+```
+
+`scan --plan plan.json` completes the static parse with a Terraform plan you provide: `terraform show -json` from your pipeline, or the output of `terraform test -json -verbose` with mocked providers (no Azure credential). The plan gives one resource per `count` / `for_each` instance, role assignment values Terraform resolved, and the resources of remote modules; references between resources still come from the code.
+
+`scan --judge --perms-docs DIR` (off by default) lets a local LLM judge identity takeovers the rules miss, among candidates the code enumerates, with a Sigma rule per hit. Its output is an unverified hypothesis, never written to SARIF.
+
 ## Development
 
 Requires Python 3.12+.
@@ -43,6 +55,8 @@ pytest
 Terraform does not describe the full runtime state of Entra ID (manual role assignments, group memberships, Conditional Access, PIM). Attack paths found from Terraform alone are therefore partial.
 
 The 18 KQL detections pass on Azure Data Explorer (`scripts/adx_s10.py`), but the test is partly circular: the events and the rules come from the same Microsoft documentation. It shows that the queries run on the real column names and separate an attack from close normal activity; it does not show that a real tenant emits these values.
+
+With `--plan`, resources of remote modules carry the values the plan resolved but no references (a mocked plan has no `configuration`), so a link that goes through a module input is not found.
 
 The LLM is optional. On the identity-takeover gap benchmark (`scripts/measure_gaps.py`), no local model tested (qwen3.5:9b, Foundation-Sec-8B-Reasoning) beat a regex over the operations a role grants; the best tied it (3/5, no false positive). Its proposals stay unverified hypotheses and never reach the SARIF output.
 

@@ -8,6 +8,7 @@ chain. Deterministic: no LLM, the scan decides.
 import difflib
 import shutil
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -97,16 +98,23 @@ def _copy_tf(root: Path, dst: Path) -> None:
             shutil.copyfile(f, target)
 
 
-def remediate(root: Path, inv: Inventory, g: Graph, chains: list[AttackChain]) -> list[Fix]:
-    """Verified fixes, those that break the most chains first."""
+def remediate(
+    root: Path,
+    inv: Inventory,
+    g: Graph,
+    chains: list[AttackChain],
+    parse: Callable[[Path], Inventory] = parse_dir,
+) -> list[Fix]:
+    """Verified fixes, those that break the most chains first. parse rescans the edited copy
+    the way the scan read the original (with --plan: the same plan)."""
     by_address = {r.address: r for r in inv.resources}
     before = {(c.entry, c.target) for c in chains}
     fixes = []
     for address in _carriers(g, inv, chains)[:MAX_CANDIDATES]:
         r = by_address[address]
         rel = Path(r.file)  # relative to the scanned root
-        if rel.is_absolute():
-            continue  # shortcut: blocks outside the root (../ modules) are not edited
+        if not r.file or rel.is_absolute():
+            continue  # shortcut: blocks outside the root (../ or remote modules) are not edited
         text = (root / rel).read_text(encoding="utf-8")
         block = _block_text(text, block_header(r))
         if block is None:
@@ -119,7 +127,7 @@ def remediate(root: Path, inv: Inventory, g: Graph, chains: list[AttackChain]) -
         with tempfile.TemporaryDirectory() as tmp:
             _copy_tf(root, Path(tmp))
             (Path(tmp) / rel).write_text(edited, encoding="utf-8")
-            new_inv = parse_dir(Path(tmp))
+            new_inv = parse(Path(tmp))
         new_g = build_graph(new_inv)
         after = {(c.entry, c.target) for c in find_chains(new_g, find_paths(new_g))}
         broken = sorted(before - after)

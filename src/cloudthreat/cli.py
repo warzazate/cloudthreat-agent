@@ -19,7 +19,9 @@ from cloudthreat.agent.tools import Toolbox, data_operations, operation_docs
 from cloudthreat.detections.catalog import SPECS
 from cloudthreat.detections.sigma import hypothesis_rule, template, verify
 from cloudthreat.graph.build import attach_findings, build_graph, role_warnings
+from cloudthreat.models import Inventory
 from cloudthreat.parsers.terraform_hcl import parse_dir
+from cloudthreat.parsers.terraform_plan import parse_with_plan
 from cloudthreat.paths import find_chains, prioritize
 from cloudthreat.remediate import remediate, stride
 from cloudthreat.report.markdown import to_markdown
@@ -41,6 +43,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scan.add_argument("path", type=Path, help="directory containing *.tf files")
     scan.add_argument("--skip-scanners", action="store_true", help="do not run Checkov and Trivy")
+    scan.add_argument(
+        "--plan",
+        type=Path,
+        help="plan JSON (terraform show -json, or terraform test -json -verbose with mocks): "
+        "instances and resolved values from the plan, references from the code",
+    )
     scan.add_argument(
         "--agent", action="store_true", help="let the local LLM look for more paths (slow)"
     )
@@ -85,10 +93,20 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"not a directory: {args.path}")
         if args.judge and (args.perms_docs is None or not args.perms_docs.is_dir()):
             parser.error("--judge needs --perms-docs <azure-docs permissions directory>")
-        inv = parse_dir(args.path)
+        if args.plan is not None and not args.plan.is_file():
+            parser.error(f"not a file: {args.plan}")
+        plan = args.plan
+
+        def parse(path: Path) -> Inventory:
+            return parse_dir(path) if plan is None else parse_with_plan(path, plan)
+
+        try:
+            inv = parse(args.path)
+        except ValueError as e:
+            parser.error(str(e))
         graph = build_graph(inv)
         findings, warnings = ([], []) if args.skip_scanners else run_scanners(args.path)
-        parser_warnings = [u for u in inv.unresolved if u.startswith("parser: ")]
+        parser_warnings = [u for u in inv.unresolved if u.startswith(("parser: ", "plan: "))]
         warnings = parser_warnings + role_warnings(inv) + warnings
         unattached = attach_findings(graph, findings)
         for w in warnings:
@@ -105,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
             "warnings": warnings,
             "stride": [t.model_dump(mode="json") for t in stride(chains)],
             "remediations": [
-                f.model_dump(mode="json") for f in remediate(args.path, inv, graph, chains)
+                f.model_dump(mode="json") for f in remediate(args.path, inv, graph, chains, parse)
             ],
         }
         if args.agent:  # off by default: minutes on CPU, needs a local Ollama
