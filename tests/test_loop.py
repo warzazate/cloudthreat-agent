@@ -262,3 +262,63 @@ resource "azurerm_container_app" "api" {
     llm = ScriptedLLM([{"content": "", "tool_calls": []}, {"content": json.dumps(final)}])
     r = run_agent(tbx, llm)
     assert [[(x.src, x.dst) for x in h.hops] for h in r.hypotheses] == [[(dev, mi)], [(dev, mi)]]
+
+
+ACA = """
+resource "azuread_user" "dev" {
+  user_principal_name = "dev@example.com"
+}
+resource "azurerm_user_assigned_identity" "api" {
+  name                = "id-api"
+  resource_group_name = "rg"
+  location            = "westeurope"
+}
+resource "azurerm_container_app" "api" {
+  name                = "ca"
+  resource_group_name = "rg"
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.api.id]
+  }
+}
+resource "azurerm_role_assignment" "dev" {
+  scope                = azurerm_container_app.api.id
+  role_definition_name = "ROLE"
+  principal_id         = azuread_user.dev.object_id
+}
+"""
+EXEC = "microsoft.app/containerApps/exec/action"
+ACA_DOCS = {EXEC: "Connect to console of a container app", "Microsoft.Cache/redis/write": "x"}
+
+
+def _aca(tmp_path: Path, role: str, picks: list[str]) -> Any:
+    (tmp_path / "main.tf").write_text(ACA.replace("ROLE", role))
+    plain = Toolbox.from_dir(tmp_path)
+    tbx = Toolbox(plain.root, plain.inv, plain.g, [], ACA_DOCS)
+    hop = [{"src": "azuread_user.dev", "dst": "azurerm_user_assigned_identity.api"}]
+    final = {"hypotheses": [{"hops": hop, "reason": "console"}]}
+    llm = ScriptedLLM(
+        [{"content": "", "tool_calls": []}, {"content": json.dumps(final)}]
+        + [{"content": json.dumps({"operation": p})} for p in picks]
+    )
+    return run_agent(tbx, llm), llm
+
+
+def test_doc_oracle_keeps_a_granted_operation_the_model_picks(tmp_path: Path) -> None:
+    from cloudthreat.agent.loop import _type_ops
+
+    r, llm = _aca(tmp_path, "Contributor", [EXEC])
+    (h,) = r.hypotheses
+    assert h.citation_verified and h.citation.startswith(EXEC)
+    assert llm.requests[-1]["fmt"]["properties"]["operation"]["enum"] == [EXEC, "none"]
+    plain = Toolbox.from_dir(tmp_path)
+    tb_ops = Toolbox(plain.root, plain.inv, plain.g, [], ACA_DOCS)
+    assert _type_ops(tb_ops, "azurerm_container_app") == [EXEC]  # not the redis operation
+
+
+def test_doc_oracle_rejects_ungranted_or_unpicked(tmp_path: Path) -> None:
+    reader, llm = _aca(tmp_path, "Reader", [])
+    assert reader.hypotheses == [] and "grant no documented" in reader.rejected[-1]["reason"]
+    assert all(req["fmt"] is None or "hypotheses" in json.dumps(req["fmt"]) for req in llm.requests)
+    none, _ = _aca(tmp_path, "Contributor", ["none"])
+    assert none.hypotheses == [] and "no granted operation" in none.rejected[-1]["reason"]

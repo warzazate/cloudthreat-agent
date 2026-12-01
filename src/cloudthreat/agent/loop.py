@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -20,7 +21,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from cloudthreat.agent.tools import Hop, Toolbox, VerifyArgs
-from cloudthreat.graph.build import builtin_permissions, covered
+from cloudthreat.graph.build import builtin_permissions, covered, grants
 from cloudthreat.models import AttackChain
 from cloudthreat.paths import find_chains
 from cloudthreat.rules import AZURE_ROOT, GLOBAL_ADMIN, find_paths
@@ -32,6 +33,7 @@ type ChatFn = Callable[
 DEFAULT_MODEL = "cloudthreat-llm"
 MAX_TOOL_RESULT = 1500  # characters of a tool result put back in the context (num_ctx 8192)
 MAX_LISTED = 15  # items of each list in the opening summary
+MAX_GRANTED = 120  # operations offered to the model when it must pick one
 
 SYSTEM = """You are a cloud security analyst looking for privilege-escalation paths in an Azure
 Terraform project, from an identity an attacker holds to a crown jewel (Key Vault, storage,
@@ -61,6 +63,14 @@ Return an empty list if there are none."""
 # v2 (filled example, "must be in the list") made qwen3:4b answer [] everywhere: 0/5 vs 1/5
 RETRY = "Your answer was not valid JSON of the expected shape. Answer again, JSON only."
 NUDGE = "Do not write tool calls as text: call the tool, or stop if you are done."
+PICK = """Hypothesis: {src} can act as {dst} because it controls {res} ({rtype}), which runs
+as {dst}. Operations that {src}'s roles grant on {res}, with Microsoft's description:
+{ops}
+Which ONE of these lets {src} run code, a command or a request of its choice as {dst}, or
+read a token of {dst}? Reading data, listing access keys or changing settings of {res} does
+not count. Answer "none" if no operation does."""
+NOT_GRANTED = "the principal's roles grant no documented write or action operation on it"
+NO_PICK = "no granted operation lets the principal act as the identity"
 
 
 class HypothesisHop(BaseModel):
@@ -228,6 +238,75 @@ def _through_resources(tb: Toolbox, hops: list[HypothesisHop]) -> list[Hypothesi
     return out
 
 
+def _type_ops(tb: Toolbox, rtype: str) -> list[str]:
+    """Documented operations of an azurerm type, matched on the words of its name."""
+    # shortcut: name heuristic (azurerm_data_factory -> Microsoft.DataFactory/factories); a type
+    # whose azurerm name differs from Azure's (linux_virtual_machine) gets none: map it if needed
+    words = [w for w in rtype.removeprefix("azurerm_").split("_") if len(w) >= 4]
+
+    def arm(op: str) -> str:
+        return re.sub(r"[^a-z]", "", "".join(op.lower().split("/")[:2]))
+
+    compact = rtype.removeprefix("azurerm_").replace("_", "")
+    exact = [op for op, _ in tb.docs if compact in arm(op)]  # container_app -> containerApps
+    return exact or [op for op, _ in tb.docs if words and all(w in arm(op) for w in words)]
+
+
+def _granted(tb: Toolbox, src: str, res: str) -> list[str]:
+    """Documented operations on res that src's Azure RBAC roles grant."""
+    roles = [
+        d
+        for _, scope, k, d in tb.g.out_edges(src, keys=True, data=True)
+        if k.startswith("HAS_ROLE")
+        and d.get("assignment") == "azure_rbac"
+        and res in {r.address for r in covered(scope, tb.by_address)}
+    ]
+    return [
+        op
+        for op in _type_ops(tb, tb.by_address[res].type)
+        if any(grants(op, d.get("actions", []), d.get("not_actions", [])) for d in roles)
+    ]
+
+
+def _check_hops(tb: Toolbox, chat: ChatFn, h: Hypothesis) -> tuple[Hypothesis | None, str]:
+    """Documentation oracle for hops that take over a resource's identity: the operation must
+    be one the principal's roles grant on the resource. The model only picks among them."""
+    docs = dict(tb.docs)
+    h = h.model_copy(update={"citation_verified": bool(h.citation)})  # checked by tb.cited
+    for hop in h.hops:
+        for res, _, k in tb.g.in_edges(hop.dst, keys=True):
+            if k != "RUNS_AS" or res not in tb.by_address:
+                continue
+            granted = _granted(tb, hop.src, res)
+            if not granted:
+                return None, NOT_GRANTED
+            cited = next((op for op in granted if op.lower() in h.citation.lower()), None)
+            if cited is None:
+                ops = granted[:MAX_GRANTED]
+                prompt = PICK.format(
+                    src=hop.src,
+                    dst=hop.dst,
+                    res=res,
+                    rtype=tb.by_address[res].type,
+                    ops="\n".join(f"- {docs[op]}" for op in ops),
+                )
+                schema = {
+                    "type": "object",
+                    "properties": {"operation": {"type": "string", "enum": [*ops, "none"]}},
+                    "required": ["operation"],
+                }
+                reply = chat([{"role": "user", "content": prompt}], None, schema)
+                try:
+                    pick = str(json.loads(reply.get("content") or "{}").get("operation"))
+                except (json.JSONDecodeError, AttributeError):
+                    pick = "none"
+                if pick not in ops:
+                    return None, NO_PICK
+                cited = pick
+            h = h.model_copy(update={"citation": docs[cited], "citation_verified": True})
+    return h, ""
+
+
 def _actions(role: Any) -> str:
     """First actions of a built-in role, so the model need not recall them."""
     perms = builtin_permissions(str(role))
@@ -306,8 +385,14 @@ def run_agent(
                 verified.append(check)
             elif h.citation and not tb.cited(h.citation):  # invented quote: drop the idea
                 rejected.append({**h.model_dump(), "reason": "citation not in the documentation"})
-            else:
+            elif not tb.docs:
                 hypotheses.append(h.model_copy(update={"citation_verified": bool(h.citation)}))
+            else:
+                kept, why = _check_hops(tb, chat, h)
+                if kept is None:
+                    rejected.append({**h.model_dump(), "reason": why})
+                else:
+                    hypotheses.append(kept)
     except Exception as e:  # the LLM backend failed: keep what was verified so far
         stopped, error, hypotheses = "error", f"{type(e).__name__}: {e}", []
     new = sum(1 for v in verified if _is_new(v["hops"], rule_paths))

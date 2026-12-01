@@ -31,7 +31,7 @@ class CaseResult(BaseModel):
     agent_wrong: int | None = None
     agent_false_hops: int | None = None
     agent_seconds: float | None = None
-    agent_bad_citations: int | None = None  # hypotheses dropped for an invented quote
+    agent_bad_citations: int | None = None  # hypotheses dropped by the documentation check
     agent_right_union: int | None = None  # same scores, keeping every proposed hypothesis
     agent_false_union: int | None = None
 
@@ -102,7 +102,7 @@ def measure(
         update={
             "agent_verified_new": max(r.new_verified_paths for r in runs),
             "agent_bad_citations": sum(
-                x.get("reason") == "citation not in the documentation"
+                "citation" in x  # hypotheses dropped by the doc check, not verify_path results
                 for r in runs
                 for x in r.rejected
             ),

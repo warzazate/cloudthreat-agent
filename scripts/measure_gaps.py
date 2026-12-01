@@ -53,7 +53,7 @@ def main() -> None:
             f"agent: {right} right / {wrong} wrong hypotheses, "
             f"{sum(r.agent_false_hops or 0 for r in results)} false hops, "
             f"{sum(r.agent_verified_new or 0 for r in results)} new verified paths, "
-            f"{sum(r.agent_bad_citations or 0 for r in results)} invented citations; "
+            f"{sum(r.agent_bad_citations or 0 for r in results)} dropped by the doc check; "
             f"union of runs: {sum(r.agent_right_union or 0 for r in results)} right, "
             f"{sum(r.agent_false_union or 0 for r in results)} false"
         )
