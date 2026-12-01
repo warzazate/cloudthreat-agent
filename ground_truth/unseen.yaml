@@ -40,3 +40,11 @@ projects:
       The Key Vault uses RBAC (default true) and no role is granted on it. The deployment
       script identity is AKS Cluster Admin, reaching the cluster and so its kubelet / workload
       identities, but those hold only AcrPull and Cognitive Services User: no jewel.
+
+# First run, 2026-12-01, before any change (the honest unseen score):
+#   functions-quickstart: 1/2 found, 1 false pair; the 2 others: 0 expected, 0 found.
+#   Causes, fixed in the parser right after: principal = data.azurerm_client_config.object_id
+#   (the deployer) was unresolved; count = var.principal_id != "" ? 1 : 0 was not evaluated, so
+#   the empty default became a principal "" (the false pair); a role_definition_id string
+#   holding client_config.subscription_id was read as the role. After the fixes: 2/2, 0 false.
+#   The post-fix score is no longer an unseen measure: new projects are needed for that.

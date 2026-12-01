@@ -30,6 +30,11 @@ APP_ROLE = re.compile(r'app_role_ids\["([^"]+)"\]')
 # Light evaluation: a whole expression that is one reference, or `var.x ? n : m` (count)
 SIMPLE = re.compile(r"\$\{(var|local|each)\.([A-Za-z_][\w-]*)\}")
 TERNARY = re.compile(r"\$\{var\.([A-Za-z_][\w-]*) \? (\d+) : (\d+)\}")
+# `var.x != "" ? 1 : 0` (azd templates: optional principal_id)
+COMPARE = re.compile(r'\$\{var\.([A-Za-z_][\w-]*) (==|!=) "([^"]*)" \? (\d+) : (\d+)\}')
+# data.azurerm_client_config: its object_id is the principal running terraform (Microsoft:
+# "The object ID of the authenticated principal"); its other attributes are never a target
+CLIENT_CONFIG = re.compile(r"(^|\.)data\.azurerm_client_config\.[^.]+$")
 
 IDENTITY_TYPES = {
     "azuread_user": IdentityKind.USER,
@@ -119,6 +124,11 @@ def _resolve(expr: Any, scope: _Scope, each: dict[str, Any] | None = None, depth
     if m := TERNARY.fullmatch(expr):
         cond = scope.variables.get(m[1])
         return int(m[2] if cond else m[3]) if isinstance(cond, bool) else None
+    if m := COMPARE.fullmatch(expr):
+        val = scope.variables.get(m[1])
+        if not isinstance(val, str):
+            return None
+        return int(m[4] if (val == m[3]) == (m[2] == "==") else m[5])
     if not (m := SIMPLE.fullmatch(expr)):
         return None
     kind, name = m.groups()
@@ -356,13 +366,17 @@ def _identities(resources: list[Resource]) -> list[Identity]:
 def _target(r: Resource, attr: str, identities: dict[str, Identity] | None = None) -> str | None:
     """Resolve an attribute to an address, or keep a literal. None = present but unresolvable."""
     for ref in r.refs.get(attr, []):
+        if CLIENT_CONFIG.search(ref):
+            if identities is not None:
+                return ref  # principal_id = client_config.object_id: the deployer
+            continue  # e.g. "/subscriptions/${...subscription_id}/...": part of a string
         if identities is None or ref in identities:
             return ref
         # e.g. azurerm_linux_virtual_machine.vm.identity[0].principal_id -> system identity
         if f"{ref}.identity" in identities:
             return f"{ref}.identity"
     val = r.attributes.get(attr)
-    if isinstance(val, str) and "${" not in val:
+    if isinstance(val, str) and val and "${" not in val:  # "" is no object ID nor scope
         return val
     return None
 

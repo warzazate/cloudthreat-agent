@@ -296,3 +296,33 @@ module "b" {
         "module.a.azurerm_role_assignment.ci": "random_string.r",  # a reference, as before
         "module.b.azurerm_role_assignment.ci": "Contributor",
     }
+
+
+def test_deployer_principal_and_optional_principal(tmp_path: Path) -> None:
+    # azd template shape (Azure-Samples): the deployer and an optional user get a role
+    (tmp_path / "main.tf").write_text(
+        'data "azurerm_client_config" "current" {}\n'
+        'variable "principal_id" {\n  default = ""\n}\n'
+        'resource "azurerm_storage_account" "st" {}\n'
+        'resource "azurerm_role_assignment" "deployer" {\n'
+        "  scope                = azurerm_storage_account.st.id\n"
+        '  role_definition_name = "Storage Blob Data Owner"\n'
+        "  principal_id         = data.azurerm_client_config.current.object_id\n"
+        "}\n"
+        'resource "azurerm_role_assignment" "user" {\n'
+        '  count                = var.principal_id != "" ? 1 : 0\n'
+        "  scope                = azurerm_storage_account.st.id\n"
+        '  role_definition_name = "Storage Blob Data Owner"\n'
+        "  principal_id         = var.principal_id\n"
+        "}\n"
+        'resource "azurerm_role_assignment" "by_id" {\n'
+        "  scope              = azurerm_storage_account.st.id\n"
+        '  role_definition_id = "/subscriptions/'
+        '${data.azurerm_client_config.current.subscription_id}/x"\n'
+        "  principal_id       = data.azurerm_client_config.current.object_id\n"
+        "}\n"
+    )
+    got = {a.address: a for a in parse_dir(tmp_path).role_assignments}
+    assert got["azurerm_role_assignment.deployer"].principal == "data.azurerm_client_config.current"
+    assert "azurerm_role_assignment.user" not in got  # count = 0: default principal_id is ""
+    assert got["azurerm_role_assignment.by_id"].role is None  # client_config is not a role
