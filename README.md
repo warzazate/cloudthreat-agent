@@ -69,6 +69,11 @@ Read these numbers with their limits:
   registry module (use `--plan`). 3 pairs start from a principal that the tool shows only in
   the middle of a longer chain (a group reached from its members, a service principal from
   its owner): entries are the principals nothing else reaches.
+- **LLM judge on batch 2 (`scan --judge`, cloudthreat-llm, qwen3 4B):** 1 candidate in the
+  3 projects (Search Service Contributor on a search service that runs as its own managed
+  identity), 0 kept. The takeover is real: a data source and indexer can authenticate with
+  the service identity. A false negative of the small model; the regex reference kept it,
+  for the wrong operation (`debugSessions/execute`).
 - **XMGoat "other" pairs** include the deployer's own Key Vault access policies: true, but
   expected, since the deployer created the vault.
 - **The gap benchmark is built to fail.** Its cases are identity takeovers no rule covers;

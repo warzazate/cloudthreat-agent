@@ -109,3 +109,6 @@ projects:
 #   followed; APIM policy write takes over the APIM identity (R29). Still missed: 2 pairs in a
 #   remote AVM module (needs --plan), 3 pairs whose principal is an intermediate node of a
 #   found chain (entries are the principals nothing else reaches).
+# Batch 2, LLM judge (cloudthreat-llm, 5 samples, 3 votes): 1 candidate, 0 kept. Copilot-Studio
+#   script_identity -> Search Service Contributor on ai_search (runs as its system identity):
+#   a real takeover (indexer data source with the managed identity), missed by the model.
