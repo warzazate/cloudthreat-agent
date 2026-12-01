@@ -2,7 +2,7 @@
 
 **Verified attack paths and validated detections from Azure Terraform, before deployment.**
 
-`cloudthreat-agent` reads Azure Terraform, builds a deterministic identity-and-resource graph, and finds the attack paths an adversary could chain from misconfigurations. A local LLM agent explores the graph through tools, and every path it proposes is re-verified by deterministic code before it is reported. Each verified path comes with a STRIDE threat model, a Terraform fix, and a Sigma detection rule converted to KQL.
+`cloudthreat-agent` reads Azure Terraform, builds a deterministic identity-and-resource graph, and finds the attack paths an adversary could chain through Azure RBAC, Entra roles, Graph permissions, owners, groups and managed identities, up to a crown jewel (Key Vault, storage account, subscription, Global Administrator, Azure root). Each path comes with a STRIDE threat model, a Terraform fix verified by a re-scan, and a Sigma detection rule converted to KQL. An optional local LLM can look for what the rules miss; its output stays an unverified hypothesis.
 
 > **Status: v1.0 (beta).** Deterministic paths, Sigma/KQL detections and a public benchmark. Read its limits below before trusting a result.
 
@@ -15,7 +15,7 @@ IaC scanners such as Checkov and Trivy flag misconfigurations one resource at a 
 - **The LLM never reads raw Terraform.** It queries a graph built deterministically.
 - **No unverified path is reported.** A path is kept only if every edge exists in the graph.
 - **Runs fully local.** No LLM by default; the optional one runs on [Ollama](https://ollama.com), on your machine.
-- **Honest benchmark.** Results against public vulnerable-by-design labs, including variance and failures.
+- **Honest benchmark.** Results on public labs and on unseen projects, first blind runs and failures included.
 
 ## Roadmap
 
@@ -43,7 +43,11 @@ cloudthreat sigma --kql                               # Sigma rule + KQL per esc
 
 `scan --plan plan.json` completes the static parse with a Terraform plan you provide: `terraform show -json` from your pipeline, or the output of `terraform test -json -verbose` with mocked providers (no Azure credential). The plan gives one resource per `count` / `for_each` instance, role assignment values Terraform resolved, and the resources of remote modules; references between resources still come from the code.
 
-`scan --judge --perms-docs DIR` (off by default) lets a local LLM judge identity takeovers the rules miss, among candidates the code enumerates, with a Sigma rule per hit. Its output is an unverified hypothesis, never written to SARIF.
+Checkov and Trivy findings are attached to the graph when those tools are installed (`--skip-scanners` to skip them).
+
+`scan --agent` (off by default) lets a local LLM explore the graph through tools; every path it proposes is re-checked edge by edge, and kept apart as a hypothesis.
+
+`scan --judge --perms-docs DIR` (off by default) lets a local LLM judge identity takeovers the rules miss, among candidates the code enumerates, with a Sigma rule per hit. `DIR` is `articles/role-based-access-control/permissions` from [MicrosoftDocs/azure-docs](https://github.com/MicrosoftDocs/azure-docs) (names and descriptions of Azure operations). Its output is an unverified hypothesis, never written to SARIF.
 
 ### Local LLM (optional)
 
@@ -127,11 +131,11 @@ pytest
 
 Terraform does not describe the full runtime state of Entra ID (manual role assignments, group memberships, Conditional Access, PIM). Attack paths found from Terraform alone are therefore partial.
 
-The 18 KQL detections pass on Azure Data Explorer (`scripts/adx_s10.py`), but the test is partly circular: the events and the rules come from the same Microsoft documentation. It shows that the queries run on the real column names and separate an attack from close normal activity; it does not show that a real tenant emits these values.
+18 of the 20 KQL detections pass on Azure Data Explorer (`scripts/adx_s10.py`; R28 and R29, added in v1.0, are not validated yet), but the test is partly circular: the events and the rules come from the same Microsoft documentation. It shows that the queries run on the real column names and separate an attack from close normal activity; it does not show that a real tenant emits these values.
 
 With `--plan`, resources of remote modules carry the values the plan resolved but no references (a mocked plan has no `configuration`), so a link that goes through a module input is not found.
 
-The LLM is optional. On the identity-takeover gap benchmark (`scripts/measure_gaps.py`), no local model tested (qwen3.5:9b, Foundation-Sec-8B-Reasoning) beat a regex over the operations a role grants; the best tied it (3/5, no false positive). Its proposals stay unverified hypotheses and never reach the SARIF output.
+The LLM is optional. On the identity-takeover gap benchmark (`scripts/measure_gaps.py`), no local model tested (qwen3.5:9b, Foundation-Sec-8B-Reasoning) beat a regex over the operations a role grants; the best tied it (3/5, no false positive). Its proposals stay unverified hypotheses and never reach the SARIF output. Sigma rules written by an LLM are only a research script (`scripts/measure_sigma.py`); the rules the tool ships are code templates.
 
 ## License
 
