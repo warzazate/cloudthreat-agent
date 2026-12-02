@@ -34,6 +34,11 @@ def test_r10_kql() -> None:
     )
 
 
+def test_entra_rules_need_success() -> None:
+    kql = verify(template("R17"), "R17").kql or ""
+    assert kql.endswith(' and Result =~ "success"')
+
+
 def _edit(rule_id: str, **changes: object) -> str:
     doc = yaml.safe_load(template(rule_id))
     for key, value in changes.items():

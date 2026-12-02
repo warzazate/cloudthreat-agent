@@ -20,9 +20,16 @@ def test_every_rule_has_positives_and_negatives_differ_from_them() -> None:
         rid = neg.split("-")[0]
         spec = adx.SPECS[rid]
         op = e[adx.OPERATION_FIELD[spec.table]]
-        status = e.get("ActivityStatusValue")
+        failed = e.get("ActivityStatusValue") in ("Failed", "Started") or e.get("Result") in (
+            "failure",
+            "timeout",
+        )
         # a negative is never a successful use of one of the rule's operations
-        assert op not in spec.operations or status in ("Failed", "Started")
+        assert op not in spec.operations or failed
+    # every Entra rule is tested against a failed attempt
+    assert {n.split("-")[0] for n in negatives if n.endswith("-failure")} == {
+        r for r, s in adx.SPECS.items() if s.table == "AuditLogs"
+    }
 
 
 def test_setup_rows_follow_the_sentinel_schema(tmp_path: Path) -> None:
@@ -35,6 +42,7 @@ def test_setup_rows_follow_the_sentinel_schema(tmp_path: Path) -> None:
                 "ActivityStatusValue",
                 "OperationName",
                 "ResourceProvider",
+                "Result",
             )
         }
         (tmp_path / f"{table}-metadata.json").write_text(json.dumps({"columns": cols}))
@@ -44,7 +52,7 @@ def test_setup_rows_follow_the_sentinel_schema(tmp_path: Path) -> None:
     assert text.count(".create-merge table") == 3
     block = text.split(".ingest inline into table AzureActivity <|\n")[1].split("\n\n")[0]
     rows = list(csv.reader(io.StringIO(block)))
-    assert rows and all(len(r) == 7 for r in rows)
+    assert rows and all(len(r) == 8 for r in rows)
     assert rows[0][2] == "{}"  # dynamic column as JSON
 
 

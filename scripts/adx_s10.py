@@ -51,7 +51,8 @@ NEAR = {
     "SecretGet": "SecretList",
     "Add member to group": "Remove member from group",
 }
-STATUS = "ActivityStatusValue"
+# outcome column per table -> values that are not a success (same operation, not the attack)
+STATUS = {"ActivityStatusValue": ("Failed", "Started"), "Result": ("failure", "timeout")}
 
 
 def events() -> tuple[list[dict[str, Any]], dict[str, list[str]], list[str]]:
@@ -66,10 +67,10 @@ def events() -> tuple[list[dict[str, Any]], dict[str, list[str]], list[str]]:
             pos = f"{rid}-pos-{i}"
             out.append({"table": table, MARKER: pos, **base})
             positives.setdefault(rid, []).append(pos)
-            if STATUS in base:  # same operation that did not succeed
-                for status in ("Failed", "Started"):
+            for col in STATUS.keys() & base.keys():  # same operation that did not succeed
+                for status in STATUS[col]:
                     neg = f"{rid}-neg-{i}-{status.lower()}"
-                    out.append({"table": table, MARKER: neg, **base, STATUS: status})
+                    out.append({"table": table, MARKER: neg, **base, col: status})
                     negatives.append(neg)
             if op in NEAR:
                 neg = f"{rid}-neg-{i}-near"
