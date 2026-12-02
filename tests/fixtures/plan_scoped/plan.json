@@ -1,0 +1,135 @@
+{
+ "format_version": "1.2",
+ "resource_changes": [
+  {
+   "address": "azuread_user.dev",
+   "mode": "managed",
+   "type": "azuread_user",
+   "name": "dev",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "object_id": "cccccccc-0000-0000-0000-000000000001",
+     "user_principal_name": "dev@example.org"
+    },
+    "after": {
+     "object_id": "cccccccc-0000-0000-0000-000000000001",
+     "user_principal_name": "dev@example.org"
+    },
+    "after_unknown": {},
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "azuread_application.app",
+   "mode": "managed",
+   "type": "azuread_application",
+   "name": "app",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "object_id": "aaaaaaaa-0000-0000-0000-000000000001",
+     "client_id": "aaaaaaaa-0000-0000-0000-000000000002",
+     "display_name": "pipeline-app"
+    },
+    "after": {
+     "object_id": "aaaaaaaa-0000-0000-0000-000000000001",
+     "client_id": "aaaaaaaa-0000-0000-0000-000000000002",
+     "display_name": "pipeline-app"
+    },
+    "after_unknown": {},
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "azuread_service_principal.app",
+   "mode": "managed",
+   "type": "azuread_service_principal",
+   "name": "app",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "object_id": "aaaaaaaa-0000-0000-0000-000000000003",
+     "client_id": "aaaaaaaa-0000-0000-0000-000000000002"
+    },
+    "after": {
+     "object_id": "aaaaaaaa-0000-0000-0000-000000000003",
+     "client_id": "aaaaaaaa-0000-0000-0000-000000000002"
+    },
+    "after_unknown": {},
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "azuread_application.other",
+   "mode": "managed",
+   "type": "azuread_application",
+   "name": "other",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "object_id": "bbbbbbbb-0000-0000-0000-000000000001",
+     "client_id": "bbbbbbbb-0000-0000-0000-000000000002",
+     "display_name": "not-on-a-path"
+    },
+    "after": {
+     "object_id": "bbbbbbbb-0000-0000-0000-000000000001",
+     "client_id": "bbbbbbbb-0000-0000-0000-000000000002",
+     "display_name": "not-on-a-path"
+    },
+    "after_unknown": {},
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "azurerm_key_vault.kv",
+   "mode": "managed",
+   "type": "azurerm_key_vault",
+   "name": "kv",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "name": "kv-scoped"
+    },
+    "after": {
+     "name": "kv-scoped"
+    },
+    "after_unknown": {},
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "azurerm_role_assignment.kv",
+   "mode": "managed",
+   "type": "azurerm_role_assignment",
+   "name": "kv",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "role_definition_name": "Key Vault Secrets User",
+     "principal_id": "aaaaaaaa-0000-0000-0000-000000000003",
+     "scope": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-scoped/providers/Microsoft.KeyVault/vaults/kv-scoped"
+    },
+    "after": {
+     "role_definition_name": "Key Vault Secrets User",
+     "principal_id": "aaaaaaaa-0000-0000-0000-000000000003",
+     "scope": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-scoped/providers/Microsoft.KeyVault/vaults/kv-scoped"
+    },
+    "after_unknown": {},
+    "after_sensitive": {}
+   }
+  }
+ ]
+}
