@@ -43,6 +43,8 @@ cloudthreat sigma --kql                               # Sigma rule + KQL per esc
 
 `scan --plan plan.json` completes the static parse with a Terraform plan you provide: `terraform show -json` from your pipeline, or the output of `terraform test -json -verbose` with mocked providers (no Azure credential). The plan gives one resource per `count` / `for_each` instance, role assignment values Terraform resolved, and the resources of remote modules; references between resources still come from the code.
 
+With a plan made after deployment, the application and service principal object IDs exist: `scoped_detections` then holds, for each "add a credential to an application" hop of a chain (R11, R16, R17), the Sigma/KQL rule restricted to the IDs on that path (`TargetResources contains ...`), so secret rotation by pipelines on other applications does not fire it. Before deployment it is empty and the generic rule applies.
+
 Checkov and Trivy findings are attached to the graph when those tools are installed (`--skip-scanners` to skip them).
 
 `scan --agent` (off by default) lets a local LLM explore the graph through tools; every path it proposes is re-checked edge by edge, and kept apart as a hypothesis.

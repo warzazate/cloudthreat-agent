@@ -20,12 +20,17 @@ from sigma.rule import SigmaDetection, SigmaDetectionItem, SigmaRule
 
 from cloudthreat.detections.catalog import ACTIVITY, OPERATION_FIELD, SPECS, TABLES
 from cloudthreat.graph.build import BUILTIN_ROLES
+from cloudthreat.models import AttackChain, Inventory
 from cloudthreat.rules import RULES
 
 MAX_YAML = 20_000  # characters; a Sigma rule is far smaller
 NAMESPACE = uuid.UUID("5f0c7a52-8c1e-4b8a-9d3e-6a1d2b7c9e10")  # stable rule ids, uuid5(rule id)
 TECHNIQUE = re.compile(r"t\d{4}(\.\d{3})?")
 _RULES = {r.id: r for r in RULES}
+GUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.IGNORECASE)
+# adding a credential to an application / service principal: AuditLogs names it in
+# TargetResources (id = object ID), so a rule can watch only the apps on an attack path
+APP_CREDENTIAL = ("R11", "R16", "R17")
 
 
 def known_operations() -> dict[str, set[str]]:
@@ -62,6 +67,56 @@ def template(rule_id: str) -> str:
         "level": "high",
     }
     return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
+
+
+def scoped_template(rule_id: str, ids: list[str]) -> str:
+    """template(rule_id) firing only when TargetResources holds one of ids."""
+    doc = yaml.safe_load(template(rule_id))
+    doc["id"] = str(uuid.uuid5(NAMESPACE, "|".join([rule_id, *ids])))
+    doc["description"] += f" Scoped to the objects on an attack path: {', '.join(ids)}."
+    doc["detection"]["selection"]["TargetResources|contains"] = ids
+    return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
+
+
+def scoped_detections(chains: list[AttackChain], inv: Inventory) -> list[dict[str, Any]]:
+    """One scoped rule per application credential link of a chain whose object IDs are known
+    (scan --plan after apply). Before deployment the IDs do not exist: none is returned and the
+    generic rule (cloudthreat sigma) applies."""
+    res = {r.address: r for r in inv.resources}
+    out, seen = [], set()
+    for chain in chains:
+        for link in chain.links:
+            key = (link.rule_id, link.target)
+            sp = res.get(link.target)  # None for TENANT_APPS: any application, no scope
+            if link.rule_id not in APP_CREDENTIAL or sp is None or key in seen:
+                continue
+            seen.add(key)
+            addrs = [sp.address, *sp.refs.get("client_id", []), *sp.refs.get("application_id", [])]
+            ids = sorted(
+                {
+                    v.lower()
+                    for a in addrs
+                    if a in res
+                    for k in ("object_id", "client_id")
+                    if isinstance(v := res[a].attributes.get(k), str) and GUID.fullmatch(v)
+                }
+            )
+            if not ids:
+                continue
+            text = scoped_template(link.rule_id, ids)
+            verdict = verify(text, link.rule_id)
+            if not verdict.ok:  # a GUID list cannot break a valid template; never ship one
+                raise ValueError(f"scoped {link.rule_id} rule rejected: {verdict.errors}")
+            out.append(
+                {
+                    "rule_id": link.rule_id,
+                    "target": sp.address,
+                    "ids": ids,
+                    "sigma": text,
+                    "kql": verdict.kql,
+                }
+            )
+    return out
 
 
 def _kql(rule: SigmaRule, table: str) -> str:

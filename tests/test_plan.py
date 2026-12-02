@@ -64,3 +64,27 @@ def test_scan_with_plan(capsys: pytest.CaptureFixture[str]) -> None:
 def test_scan_rejects_missing_plan(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         main(["scan", str(FIXTURE), "--plan", str(tmp_path / "nope.json")])
+
+
+SCOPED = Path(__file__).parent / "fixtures" / "plan_scoped"
+
+
+def _scan(*extra: str, capsys: pytest.CaptureFixture[str]) -> dict:  # type: ignore[type-arg]
+    assert main(["scan", str(SCOPED), "--skip-scanners", *extra]) == 0
+    return json.loads(capsys.readouterr().out)  # type: ignore[no-any-return]
+
+
+def test_scoped_detections_after_apply(capsys: pytest.CaptureFixture[str]) -> None:
+    out = _scan("--plan", str(SCOPED / "plan.json"), capsys=capsys)
+    (rule,) = out["scoped_detections"]
+    assert (rule["rule_id"], rule["target"]) == ("R17", "azuread_service_principal.app")
+    # app object ID, app client ID, service principal object ID; not the app off the path
+    assert rule["ids"] == [f"aaaaaaaa-0000-0000-0000-00000000000{i}" for i in (1, 2, 3)]
+    assert "bbbbbbbb" not in rule["kql"]
+    assert 'TargetResources contains "aaaaaaaa-0000-0000-0000-000000000003"' in rule["kql"]
+
+
+def test_no_scoped_detection_before_apply(capsys: pytest.CaptureFixture[str]) -> None:
+    out = _scan(capsys=capsys)
+    assert [c["links"][0]["rule_id"] for c in out["attack_paths"]] == ["R17"]
+    assert out["scoped_detections"] == []  # no object ID yet: the generic rule applies

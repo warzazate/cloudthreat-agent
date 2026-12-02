@@ -21,6 +21,11 @@ from typing import Any
 from cloudthreat.models import Inventory, Resource
 from cloudthreat.parsers.terraform_hcl import ASSIGNMENT_TYPES, build_inventory, read_resources
 
+# Entra object IDs, known once the object exists (plan made after apply): scope detections
+IDS = {
+    "azuread_application": ("object_id", "client_id"),
+    "azuread_service_principal": ("object_id", "client_id"),
+}
 INDEX = re.compile(r"\[[^\]]*\]")  # instance keys: ["admin"], [0]
 REMOTE = re.compile(r"^(\S+): remote module source ")
 
@@ -55,7 +60,7 @@ def _known(change: dict[str, Any], rtype: str) -> dict[str, Any]:
     after = (change.get("change") or {}).get("after") or {}
     unknown = (change.get("change") or {}).get("after_unknown") or {}
     sensitive = (change.get("change") or {}).get("after_sensitive") or {}
-    keys = ["identity"]
+    keys = ["identity", *IDS.get(rtype, ())]
     if rtype in ASSIGNMENT_TYPES:
         _, principal, roles, scope = ASSIGNMENT_TYPES[rtype]
         keys += [principal, *roles, *([scope] if scope else [])]

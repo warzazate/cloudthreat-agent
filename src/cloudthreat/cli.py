@@ -17,7 +17,7 @@ from cloudthreat.agent.loop import (
 )
 from cloudthreat.agent.tools import Toolbox, data_operations, operation_docs
 from cloudthreat.detections.catalog import SPECS
-from cloudthreat.detections.sigma import hypothesis_rule, template, verify
+from cloudthreat.detections.sigma import hypothesis_rule, scoped_detections, template, verify
 from cloudthreat.graph.build import attach_findings, build_graph, role_warnings
 from cloudthreat.models import Inventory
 from cloudthreat.parsers.terraform_hcl import parse_dir
@@ -117,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
             "inventory": inv.model_dump(mode="json"),
             "graph": nx.node_link_data(graph, edges="edges"),
             "attack_paths": [c.model_dump(mode="json") for c in chains],
+            "scoped_detections": scoped_detections(chains, inv),
             "escalation_links": [p.model_dump(mode="json") for p in links],
             "findings": [f.model_dump(mode="json") for f in prioritize(findings, chains)],
             "unattached_findings": len(unattached),
